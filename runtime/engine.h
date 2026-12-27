@@ -34,3 +34,4 @@ extern const Input* input; extern Input before;
 std::vector<Instance*>& rt_all(); std::vector<uint16_t>& rt_objs(); const std::vector<Instance*>& rt_own(int obj); const std::vector<Instance*>& rt_group(float t); Instance* rt_new(int, float, float); bool rt_event(Instance*, Instance*, int, int); void* rt_drawOf(int obj);
 void rt_sweep(); void rt_set_live(const std::vector<Instance*>&, int next); int rt_next_id(); void rt_seed(uint32_t); extern uint32_t rs;
 extern std::map<std::string, std::string> files;                 // save data, kept in memory
+extern bool rt_trace; extern uint32_t rt_lastObj, rt_lastEv;      // PSP trace mode: the event being run
