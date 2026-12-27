@@ -1,5 +1,6 @@
 // Rooms, events in GameMaker's order, movement, collision, paths, input, files, checkpoints.
 #include "engine.h"
+#include "lang.h"
 #include "sound.h"
 #include <algorithm>
 #include <memory>
@@ -24,7 +25,7 @@ bool loadPack(const char* dir) {
   if (size < 8 || I() != 0x32504d48) { free(m); return false; }
   { int n = I(); sprites.reserve(n + 64); sprites.resize(n); } for (auto& s : sprites) { s.w = I(); s.h = I(); s.ox = I(); s.oy = I(); s.f.resize(I()); s.prec = I(); s.l = I(); s.t = I(); s.r = I(); s.b = I(); for (auto& f : s.f) { f.x = I(); f.y = I(); f.w = I(); f.h = I(); f.pix = I(); f.mask = I(); f.bits = nullptr; } }
   images.resize(I()); for (auto& b : images) { b.w = I(); b.h = I(); b.pix = I(); }
-  fonts.resize(I()); for (auto& f : fonts) { f.img.w = I(); f.img.h = I(); f.img.pix = I(); f.g.resize(I()); I(); f.height = 0; memset(f.map, 0, sizeof f.map); for (auto& g : f.g) { g.ch = I(); g.x = I(); g.y = I(); g.w = I(); g.h = I(); g.shift = I(); g.offset = I(); f.height = std::max(f.height, g.h); if (g.ch >= 0 && g.ch < 256) f.map[g.ch] = &g; } }
+  fonts.resize(I()); for (auto& f : fonts) { f.img.w = I(); f.img.h = I(); f.img.pix = I(); f.g.resize(I()); I(); f.height = 0; for (auto& g : f.g) { g.ch = I(); g.x = I(); g.y = I(); g.w = I(); g.h = I(); g.shift = I(); g.offset = I(); f.height = std::max(f.height, g.h); } std::stable_sort(f.g.begin(), f.g.end(), [](const Glyph& a, const Glyph& b) { return a.ch < b.ch; }); memset(f.map, 0, sizeof f.map); for (auto& g : f.g) if (g.ch >= 0 && g.ch < 256) f.map[g.ch] = &g; }
   soundLen.resize(I()); for (auto& n : soundLen) n = I();
   rooms.resize(I()); for (auto& r : rooms) {
     r.w = I(); r.h = I(); r.speed = I(); r.persistent = I(); r.colour = I(); r.showcolour = I(); r.views = I(); r.clear = I();
@@ -32,7 +33,7 @@ bool loadPack(const char* dir) {
     for (auto& b : r.bg) { b.visible = I(); b.fore = I(); b.idx = I(); b.x = I(); b.y = I(); b.ht = I(); b.vt = I(); b.hs = I(); b.vs = I(); b.stretch = I(); }
     r.at = I(); r.ninst = I(); r.ntile = I();
   }
-  int n = I(); masksPacked = n < 0; if (masksPacked) n = I(); masks.assign(p, p + n); if (masks.empty()) masks.resize(1); for (auto& s : sprites) for (auto& f : s.f) if (f.mask < 0) f.bits = masks.data(); else if (!masksPacked) f.bits = &masks[f.mask]; free(m); packDir = dir; extern bool roomsWhole(const std::string&); if (!roomsWhole(dir)) { rt_warn("rooms.z is missing or cut short"); return false; } return gfxLoad(dir);
+  int n = I(); masksPacked = n < 0; if (masksPacked) n = I(); masks.assign(p, p + n); if (masks.empty()) masks.resize(1); for (auto& s : sprites) for (auto& f : s.f) if (f.mask < 0) f.bits = masks.data(); else if (!masksPacked) f.bits = &masks[f.mask]; free(m); packDir = dir; langLoad(dir); extern bool roomsWhole(const std::string&); if (!roomsWhole(dir)) { rt_warn("rooms.z is missing or cut short"); return false; } return gfxLoad(dir);
 }
 static int pauseRoom() { static const int k = [] { int k = 0; while (k < N_room && strcmp(NAMES_room[k], "rmPause")) k++; return k; }(); return k; }
 static void readRoom(Room& r) {

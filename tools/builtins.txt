@@ -21,5 +21,6 @@ F tile_delete F|F tile_exists F|F tile_layer_find FFF|F tile_layer_hide F|F tile
 F sweep_begin @FFFF|F sweep_end -
 # ours: the button layouts (runtime/layout.cpp)
 S prompt S|F layout_now -|F layout_set FF|F layout_assist -
+F lang_now -|F lang_count -|F lang_set F|S lang_name F
 # ours: the credits' light (runtime/gfx.h)
 F glow_start F|F glow_step -|F glow_spot @F|F glow_draw FF

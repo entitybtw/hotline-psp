@@ -5,6 +5,7 @@
 #include "replay.h"
 #include "sound.h"
 #include "controls.h"
+#include "lang.h"
 extern bool paintScreen;
 #include <algorithm>
 #include <new>
@@ -76,8 +77,22 @@ static void padActs() { static std::vector<std::pair<int, int>> v; static bool r
 static uint32_t drawTime() { return tDraw > gs.wait ? tDraw - gs.wait : 0; }      // nothing is drawn in a step that leaves the room
 // the layout chosen on the Controls page and kept with the progress; the first time MODERN with aim assist. controls.txt next to the EBOOT: a "layout modern|classic|dpad" to start with, and single settings that always count ("assist 15": see controls.h)
 static void schemeRead(bool start) {
-  if (start && !layoutSaved()) padLayout = MODERN, padAssist = 1; FILE* f = fopen((home + "/controls.txt").c_str(), "r"); std::vector<std::pair<std::string, int>> own; if (f) { char l[200], k[32], v[32]; while (fgets(l, sizeof l, f)) if (!schemeSplit(l, k, v)) continue; else if (strcmp(k, "layout")) { if (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) own.push_back({k, atoi(v)}); else pspLog("controls.txt: %s needs a number\n", k); } else if (int c = v[0]; start && strchr("mcd", c)) padLayout = c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, padAssist = c != 'c'; fclose(f); }
-  scheme = schemeOf(padLayout, padAssist); for (auto& q : own) if (!schemeLine(q.first.c_str(), q.second)) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); pspLog("layout %d, assist %d\n", padLayout, padAssist);
+  if (start && !layoutSaved()) padLayout = MODERN, padAssist = 1;
+  FILE* f = fopen((home + "/controls.txt").c_str(), "r"); if (!f) f = fopen((home + "/controls.ini").c_str(), "r");
+  std::vector<std::pair<std::string, int>> own;
+  if (f) {
+    char l[200], k[32], v[32];
+    while (fgets(l, sizeof l, f)) {
+      if (!schemeSplit(l, k, v)) continue;
+      if (!strcmp(k, "layout")) { if (start) { int c = v[0]; if (c == 'm' || c == 'c' || c == 'd') padLayout = c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, padAssist = c != 'c'; else pspLog("controls.txt: no layout %s\n", v); } }
+      else if (!strcmp(k, "language") || !strcmp(k, "lang")) { if (start) { int q = langFind(v); if (q >= 0) langSetIndex(q); else pspLog("controls.txt: no language %s\n", v); } }
+      else if (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) own.push_back({k, atoi(v)});
+      else pspLog("controls.txt: %s needs a number\n", k);
+    }
+    fclose(f);
+  }
+  scheme = schemeOf(padLayout, padAssist); for (auto& q : own) if (!schemeLine(q.first.c_str(), q.second)) pspLog("controls.txt: no setting called %s\n", q.first.c_str());
+  pspLog("layout %d, assist %d\n", padLayout, padAssist); pspLog("language %d (%s)\n", langNowIndex(), langCode(langNowIndex()));
 }
 static void controls(Input& in) {
   SceCtrlData p; sceCtrlPeekBufferPositive(&p, 1); if (padEnd) { p.Buttons = 0; p.Lx = p.Ly = 128; for (auto& q : pad) if (frameNo >= q.a && frameNo < q.b) { p.Buttons |= q.k; p.Lx = q.x; p.Ly = q.y; } }

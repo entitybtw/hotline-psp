@@ -8,6 +8,7 @@ struct Sprite { int w, h, ox, oy; bool prec; int l, t, r, b; std::vector<Frame> 
 struct Image { int w, h, pix; };
 struct Glyph { int ch, x, y, w, h, shift, offset; };
 struct Font { Image img; int height; Glyph* map[256]; std::vector<Glyph> g; };
+Glyph* fontGlyph(Font* f, int ch);
 struct ViewDef { int visible, x, y, w, h, px, py, pw, ph, hb, vb, obj; };
 struct BgDef { int visible, fore, idx, x, y, ht, vt, hs, vs, stretch; };
 struct InstDef { int obj, colour; float x, y, sx, sy, rot; };

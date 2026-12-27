@@ -1,6 +1,7 @@
 // Every GameMaker drawing call, turned into textured triangles at one room pixel per screen pixel. Shared by the Mac and the PSP;
 // gfx_soft.cpp (Mac, reference picture) or gfx_ge.cpp (PSP graphics chip) fills them in.
 #include "gfx.h"
+#include "lang.h"
 #include <algorithm>
 #include <unordered_map>
 extern "C" float rt_sind(float, int);
@@ -99,7 +100,7 @@ float draw_set_alpha(float a) { alpha_ = a; return 0; }
 float draw_set_blend_mode(float b) { blend = (int)b; return 0; }
 float draw_set_color(float c) { colour_ = c; return 0; }
 float draw_set_colour(float c) { colour_ = c; return 0; }
-float draw_set_font(float f) { font = (int)f; return 0; }
+float draw_set_font(float f) { font = langFont((int)f); return 0; }
 float draw_set_halign(float a) { halign = (int)a; return 0; }
 float draw_set_valign(float a) { valign = (int)a; return 0; }
 float d3d_set_fog(float on, float c, float, float) { fog = T(on); fogC = (Px)(int)c; return 0; }
@@ -114,14 +115,20 @@ static bool inGui; float display_set_gui_size(float w, float h) { if (w > 0 && h
 // ---- text: '#' starts a new line, "\#" is a real #
 static std::vector<std::string> lines(const Str& s) { std::vector<std::string> l(1); for (const char* p = s.c(); *p; p++) { if (*p == '\\' && p[1] == '#') { l.back() += '#'; p++; } else if (*p == '#' || *p == '\n') l.emplace_back(); else if (*p != '\r') l.back() += *p; } return l; }
 static Font* fnt() { return font >= 0 && font < (int)fonts.size() ? &fonts[font] : &fonts[0]; }
-static int width(Font* f, const std::string& s) { int w = 0; for (unsigned char c : s) if (f->map[c]) w += f->map[c]->shift; return w; }
+Glyph* fontGlyph(Font* f, int ch) {
+  if (!f) return nullptr;
+  if (ch >= 0 && ch < 256) return f->map[ch];
+  auto it = std::lower_bound(f->g.begin(), f->g.end(), ch, [](const Glyph& g, int c) { return g.ch < c; });
+  return it != f->g.end() && it->ch == ch ? &*it : nullptr;
+}
+static int width(Font* f, const std::string& s) { int w = 0; for (const char* p = s.c_str(); *p;) { int cp = utf8Decode(p); if (Glyph* g = fontGlyph(f, cp)) w += g->shift; } return w; }
 static bool inFrame;                                                 // every picture starts with a clear: what is drawn on the screen between two pictures is never seen (the date of a home: 200 texts, 45 ms on a PSP)
 static void text(float x, float y, const Str& s, const float* col, float al, float xs, float ys, float ang) {
   if (tgt == screen && !inFrame && !taking) return;
   Font* f = fnt(); auto l = lines(s); float top = valign == 1 ? -(float)(f->height * (int)l.size() / 2) : valign == 2 ? -(float)(f->height * (int)l.size()) : 0; Tex t = bePicture(f->img.pix, f->img.w, f->img.h);
   for (size_t i = 0; i < l.size(); i++) {
     int w = width(f, l[i]); float px = halign == 1 ? -(float)(w / 2) : halign == 2 ? -(float)w : 0, py = top + (float)i * f->height;
-    for (unsigned char c : l[i]) if (Glyph* g = f->map[c]) {
+    for (const char* q = l[i].c_str(); *q;) { int cp = utf8Decode(q); Glyph* g = fontGlyph(f, cp); if (!g) continue;
       float a = w ? (float)(px - (halign == 1 ? -(float)(w / 2) : halign == 2 ? -(float)w : 0)) / w : 0, b = w ? a + (float)g->shift / w : 1, c4[4] = {merge_color(col[0], col[1], a), merge_color(col[0], col[1], b), merge_color(col[3], col[2], b), merge_color(col[3], col[2], a)};
       if (g->w && g->h) picture(t, (float)g->x, (float)g->y, (float)g->w, (float)g->h, x, y, -(px + g->offset), -py, xs, ys, ang, c4, al); px += g->shift;
     }

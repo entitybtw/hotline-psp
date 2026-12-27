@@ -64,6 +64,10 @@ def pack(O,m):                                        # meta.z, tex.z: size + zl
     os.remove(O+'/tex.bin');raw=open(D+'/rooms.bin','rb').read();at=roomsAt(m);R=[zlib.compress(raw[a:a+n],9) for a,n in at];o=4+8*len(R);ix=[]
     for b in R:ix.append((o,len(b)));o+=len(b)
     open(O+'/rooms.z','wb').write(struct.pack('<I',len(R))+b''.join(struct.pack('<2I',*q) for q in ix)+b''.join(R))
+    lf=D+'/lang.bin'
+    if os.path.exists(lf):
+        b=open(lf,'rb').read();open(O+'/lang.z','wb').write(struct.pack('<I',len(b))+zlib.compress(b,9));print('lang %.2f MB'%(os.path.getsize(O+'/lang.z')/1e6))
+    elif os.path.exists(O+'/lang.z'): os.remove(O+'/lang.z')
     for n in('meta','rooms'):
         if os.path.exists(O+'/'+n+'.bin'):os.remove(O+'/'+n+'.bin')
     print('packed: '+', '.join('%s %.2f MB'%(n,os.path.getsize(O+'/'+n+'.z')/1e6) for n in('meta','rooms','tex')))
