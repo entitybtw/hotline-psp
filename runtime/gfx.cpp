@@ -57,10 +57,12 @@ static float newSprite(int pic, int w, int h, int ox, int oy) { if (pic == -1) r
 float sprite_delete(float s) { if (s >= N_sprite && s < sprites.size() && !sprites[(int)s].f.empty()) { rt_lookVer++; beDrop(sprites[(int)s].f[0].pix); sprites[(int)s].f.clear(); } return 0; }
 float sprite_save(float, float, const Str&) { return 0; }
 static std::map<std::string, int> shots;                             // saved screens
+static float lastShot = -1;                                          // sprite made from the last saved screen (the pause menu's background)
+void gfxDropShot() { if (lastShot >= 0) sprite_delete(lastShot); lastShot = -1; }
 // pictures taken from the screen are numbered -2, -3 ...; -1 means it did not work
 float screen_save(const Str& n) { auto f = shots.find(n.c()); if (f != shots.end()) beDrop(f->second); shots[n.c()] = beGrab(screen, 0, 0, CANVAS_W, CANVAS_H); files["shot"] = ""; return 0; }
-float sprite_add(const Str& n, float, float, float, float ox, float oy) { auto f = shots.find(n.c()); if (f == shots.end()) return -1; static float last = -1; sprite_delete(last); int p = f->second; shots.erase(f);      // only the pause menu does this, and it forgets its picture on restart and quit
-  float s = newSprite(p, CANVAS_W, CANVAS_H, (int)ox, (int)oy); if (s >= 0) return last = s;
+float sprite_add(const Str& n, float, float, float, float ox, float oy) { auto f = shots.find(n.c()); if (f == shots.end()) return -1; sprite_delete(lastShot); lastShot = -1; int p = f->second; shots.erase(f);      // only the pause menu does this, and it forgets its picture on restart and quit
+  float s = newSprite(p, CANVAS_W, CANVAS_H, (int)ox, (int)oy); if (s >= 0) return lastShot = s;
   sprites.push_back(Sprite{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1, {{0, 0, 0, 0, -1, -1}}}); return (float)sprites.size() - 1; }   // no memory for the picture: an empty one, because the pause menu only lets go while it exists
 // ---- shapes
 static void rect4(float x1, float y1, float x2, float y2, float c1, float c2, float c3, float c4, bool outline) {
@@ -118,14 +120,39 @@ static int width(Font* f, const std::string& s) { int w = 0; for (unsigned char 
 static bool inFrame;                                                 // every picture starts with a clear: what is drawn on the screen between two pictures is never seen (the date of a home: 200 texts, 45 ms on a PSP)
 static void text(float x, float y, const Str& s, const float* col, float al, float xs, float ys, float ang) {
   if (tgt == screen && !inFrame && !taking) return;
-  Font* f = fnt(); auto l = lines(s); float top = valign == 1 ? -(float)(f->height * (int)l.size() / 2) : valign == 2 ? -(float)(f->height * (int)l.size()) : 0; Tex t = bePicture(f->img.pix, f->img.w, f->img.h);
-  for (size_t i = 0; i < l.size(); i++) {
-    int w = width(f, l[i]); float px = halign == 1 ? -(float)(w / 2) : halign == 2 ? -(float)w : 0, py = top + (float)i * f->height;
-    for (unsigned char c : l[i]) if (Glyph* g = f->map[c]) {
-      float a = w ? (float)(px - (halign == 1 ? -(float)(w / 2) : halign == 2 ? -(float)w : 0)) / w : 0, b = w ? a + (float)g->shift / w : 1, c4[4] = {merge_color(col[0], col[1], a), merge_color(col[0], col[1], b), merge_color(col[3], col[2], b), merge_color(col[3], col[2], a)};
-      if (g->w && g->h) picture(t, (float)g->x, (float)g->y, (float)g->w, (float)g->h, x, y, -(px + g->offset), -py, xs, ys, ang, c4, al); px += g->shift;
+  Font* f = fnt(); const char* first = s.c(); bool simple = true;
+  for (const char* p = first; *p; p++) if (*p == '#' || *p == '\\' || *p == '\n' || *p == '\r') { simple = false; break; }
+  std::vector<std::string> multi; if (!simple) multi = lines(s);
+  int nl = simple ? 1 : (int)multi.size();
+  float top = valign == 1 ? -(float)(f->height * nl / 2) : valign == 2 ? -(float)(f->height * nl) : 0;
+  Tex t = bePicture(f->img.pix, f->img.w, f->img.h);
+  float ca = 1, sa = 0; if (ang != 0) { ca = rt_sind(ang, 1); sa = rt_sind(ang, 0); }
+  const float A = M.a * ca * xs - M.b * sa * xs, B = M.a * sa * ys + M.b * ca * ys, C = M.c * ca * xs - M.d * sa * xs, D = M.c * sa * ys + M.d * ca * ys;
+  const bool flat = col[0] == col[1] && col[1] == col[2] && col[2] == col[3];
+  auto line = [&](const char* p, const char* e, float py) {
+    int w = 0; for (const char* q = p; q < e; q++) if (Glyph* g = f->map[(unsigned char)*q]) w += g->shift;
+    float org = halign == 1 ? -(float)(w / 2) : halign == 2 ? -(float)w : 0, px = org;
+    while (p < e) {
+      Glyph* g = f->map[(unsigned char)*p++]; if (!g) continue;
+      if (g->w && g->h) {
+        float ox = px + g->offset, oy = py, lx = x + ca * ox * xs + sa * oy * ys, ly = y - sa * ox * xs + ca * oy * ys;
+        float X0 = M.a * lx + M.b * ly + M.x, Y0 = M.c * lx + M.d * ly + M.y, gw = (float)g->w, gh = (float)g->h;
+        float X1 = X0 + A * gw, Y1 = Y0 + C * gw, X2 = X1 + B * gh, Y2 = Y1 + D * gh, X3 = X0 + B * gh, Y3 = Y0 + D * gh;
+        float U0 = (float)g->x, V0 = (float)g->y, U1 = U0 + gw, V1 = V0 + gh;
+        auto tv = [&](float tx, float ty, float tu, float tv, float tc) { int k = (int)tc; return V{tx, ty, tu, tv, (float)(k & 255), (float)(k >> 8 & 255), (float)(k >> 16 & 255), al}; };
+        if (flat) {
+          V q[4] = {tv(X0, Y0, U0, V0, col[0]), tv(X1, Y1, U1, V0, col[0]), tv(X2, Y2, U1, V1, col[0]), tv(X3, Y3, U0, V1, col[0])};
+          quad(q[0], q[1], q[2], q[3], t);
+        } else {
+          float a = w ? (px - org) / w : 0, b = w ? a + (float)g->shift / w : 1, c4[4] = {merge_color(col[0], col[1], a), merge_color(col[0], col[1], b), merge_color(col[3], col[2], b), merge_color(col[3], col[2], a)};
+          V q[4] = {tv(X0, Y0, U0, V0, c4[0]), tv(X1, Y1, U1, V0, c4[1]), tv(X2, Y2, U1, V1, c4[2]), tv(X3, Y3, U0, V1, c4[3])};
+          quad(q[0], q[1], q[2], q[3], t);
+        }
+      }
+      px += g->shift;
     }
-  }
+  };
+  if (simple) line(first, first + strlen(first), top); else for (int i = 0; i < nl; i++) line(multi[i].c_str(), multi[i].c_str() + multi[i].size(), top + (float)i * f->height);
 }
 float draw_text(float x, float y, const Str& s) { float c[4] = {colour_, colour_, colour_, colour_}; text(x, y, s, c, alpha_, 1, 1, 0); return 0; }
 float draw_text_transformed(float x, float y, const Str& s, float xs, float ys, float a) { float c[4] = {colour_, colour_, colour_, colour_}; text(x, y, s, c, alpha_, xs, ys, a); return 0; }
@@ -237,6 +264,9 @@ static void room() {
     Instance* i = e.i; if (i->dead || !i->active || !T(i->visible)) continue; if (plain[(int)i->object_index] && !inView(i)) continue; if (!rt_event(i, i, 8, 0)) draw_self(i, i);
   }
 }
+void gfxPresentSkip() { bePresentSkip(); }
+void gfxWarmFont(int font) { if (font >= 0 && font < (int)fonts.size()) beWarmPicture(fonts[font].img.pix); }
+void gfxWarmPauseFonts() { beClearPinned(); gfxWarmFont(r_fntUnlock); gfxWarmFont(r_fntMenu); }
 void drawFrame() {
   inFrame = true; beBegin(); aim(screen); stack.clear(); M = Mat(); blend = 0; fog = false; vpx = vpy = 0; vpw = CANVAS_W; vph = CANVAS_H;
   draw_clear(T(R.background_showcolor) ? R.background_color : 0.0f); eventAll(8, 76, true);

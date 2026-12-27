@@ -90,8 +90,6 @@ CHANGES[('objShowControls',(9,'1'))]=lambda t:'exit'             # no key setup 
 # music fades: this version of the source adds a hundredth of the asked volume instead of multiplying (the line for its older sound library, still there as a comment, multiplies)
 CHANGES[('script','sxeasy_setVolume')]=once('audio_sound_gain(global.currentsong,(argument0/100)+global.mvol,0)','audio_sound_gain(global.currentsong,argument0*global.mvol,0)')
 # with fades that work, a Restart from the pause menu kept the pause's half volume for the whole floor: the menu goes in the middle of a step, before it could turn the music up again
-# the menu is there at once instead of sliding in for a third of a second (the user's wish, 2026-12-22)
-CHANGES[('objPauseUpdated',(0,'0'))]=lambda t:once('blacky=0','blacky=1')(once('textdir2=0','textdir2=180')(once('blur=0','blur=1')(t)))
 CHANGES[('objPauseUpdated',(6,'53'))]=once('if select=2 {game_load(','if select=2 {if file_exists("newer") file_text_close(file_text_open_write("again")) sxeasy_setVolume(1) audio_stop_sound(sndPolice) audio_stop_sound(sndPhoneCall) game_load(')      # the siren and the ringing phone, the two looping effects, went on in the restarted chapter
 # the same after the bomb: R turns the music up again, but the slow return went on until the restart and left it where it was
 CHANGES[('objExplosion',(9,'82'))]=once('sxeasy_setVolume(1)','{vol=1 sxeasy_setVolume(1)}')
@@ -158,10 +156,30 @@ CHANGES[('objBikeEnding',(0,'0'))]=(lambda f:lambda t:once('global.grade[19]=15'
 # a home or dream chosen in the chapter list had no point for Restart: it did nothing, or after another chapter had been played it went to that one (a flaw of the original). Now it starts the scene again, with the song of its first room ("listsong")
 CHANGES[('objLevelSelect',(8,'0'))]=(lambda f:lambda t:once('room_goto(mylevel)','{file=file_text_open_write("listsong") file_text_write_string(file,song) file_text_close(file) file_delete("again") file_delete("newer") room_goto(mylevel) game_save("restart.dat")}')(f(t)))(CHANGES.get(('objLevelSelect',(8,'0')),lambda t:t))
 CHANGES[('objPauseUpdated',(6,'53'))]=(lambda f:lambda t:once('game_load("restart.dat")','game_load("restart.dat") if file_exists("listsong") {file=file_text_open_read("listsong") sxeasy_play(file_text_read_string(file)) file_text_close(file)}')(f(t)))(CHANGES[('objPauseUpdated',(6,'53'))])
+CHANGES[('objPauseUpdated',(6,'53'))]=(lambda f:lambda t:once('if blacky>=1 on=0','on=0')(f(t)))(CHANGES[('objPauseUpdated',(6,'53'))])
+# the menu's pause key also closes a menu that is still animating in
+CHANGES[('objPauseUpdated',(9,'27'))]=once('if blacky>=1 on=0','on=0')
+# On the final fade-out frame, keep drawing the pause frame while scheduling the return to the game room.
+def _pause_draw(t):
+    t="_plv=0\n"+once('if blacky>0 blacky-=0.05 else {\n                if sprite_exists(global.sprite) sprite_delete(global.sprite)\n                if file_exists(working_directory+"\\pause.bmp") file_delete(working_directory+"\\pause.bmp")\n                room=global.lastroom\n                exit\n                }','if blacky>0 blacky-=0.05 else _plv=1')(t)
+    t=once('drawVignette();','if _plv {\ndraw_set_blend_mode(bm_subtract)\ndraw_circle_color(_x,_y,_r,c_black,_vc,0)\ndraw_set_blend_mode(bm_normal)\n} else drawVignette();')(t)
+    return t.rstrip()+'\nif _plv {\n'+'if file_exists(working_directory+"\\pause.bmp") file_delete(working_directory+"\\pause.bmp")\n'+'room=global.lastroom\n}\n'
+CHANGES[('objPauseUpdated',(8,'0'))]=_pause_draw
+# The last pause frame reuses the previous frame's vignette circle and colour instead of drawing a new random one:
+# the pause menu's draw must not consume random numbers that belong to the game.
+CHANGES[('script','drawVignette')]=once('draw_circle_color(_x,_y,_r,c_black,merge_color(c_navy,c_aqua,0.25+random(0.25)),0);','_vc=merge_color(c_navy,c_aqua,0.25+random(0.25));\ndraw_circle_color(_x,_y,_r,c_black,_vc,0);')
 # the same for a new game: Restart in the tutorial, the first dream and the first home
 CHANGES[('script','scrMainMenuSelections')]=(lambda f:lambda t:once('room = nextlevel;','file=file_text_open_write("listsong") file_text_write_string(file,working_directory + "\\Static.mp3") file_text_close(file) file_delete("again") file_delete("newer") room = nextlevel; game_save("restart.dat")')(f(t)))(CHANGES[('script','scrMainMenuSelections')])
 # objPause replaces itself with objPauseUpdated at once, so pausing threw the floor's blood and bodies away
 CHANGES[('objSurfaceManager',(7,'4'))]=once('if instance_exists(objPause) exit','if instance_exists(objPause) or instance_exists(objPauseUpdated) exit')
+# bonus and community rooms use objEffectorInstant: its escape key restarted the floor instead of opening the pause menu
+CHANGES[('objEffectorInstant',(9,'27'))]=lambda t:once('fade=1\nrestart=1','if fade=0 and amount=180 {\nif instance_exists(objPlayer) {\nif objPlayer.persistent=1 objPlayer.persistent=0\n}\nglobal.lastroom=room\nroom_persistent=1\nscreen_save(working_directory+"\\pause.bmp")\nglobal.sprite=sprite_add(working_directory+"\\pause.bmp",0,0,0,0,1)\nroom=rmPause\n}')(t)
+# pausing must not create a checkpoint: objEffector's Room Start consumes global.paused=1 to skip scrCheckpoint(); the other room effectors clear it in their Room Start
+for _o in ('objEffectorHospital','objEffectorInstant'): CHANGES[(_o,(7,'4'))]=lambda t:once('global.myscore=0\n','global.paused=0\nglobal.myscore=0\n')(t)
+# On returning from the pause menu, Room Start events run again. Skip the camera reset to the player in cutscene/hub rooms while paused.
+for _o in ('objPlayerHospital','objPlayerShieldMouse','objPlayerController','objMCBartender','objTrain'):
+    CHANGES[(_o,(7,'4'))]=lambda t:'if global.paused=1 exit\n'+t
+CHANGES[('objPlayerMouseHouse',(7,'4'))]=once('if persistent=1 {','if global.paused=1 {\nglobal.maskon=0\nexit\n}\nif persistent=1 {')
 # dogs: glass after furniture still turns 2 into 1, so only 1 is final
 CHANGES[('script','scrDogLook')]=every(('if stop=0 {','if stop=0 and check!=1 {'),('repeat round((point_distance','sweep_begin(x,y,argument0,argument1)\nrepeat round((point_distance'),('with objWallSoftH solid=0','sweep_end()\nwith objWallSoftH solid=0'))
 # these went on testing after the answer was known
@@ -176,6 +194,178 @@ CHANGES[('script','scrDialogueGetAnswers')]=once('message=2','messages=2')
 CHANGES[('objFinalDialogue',(8,'0'))]=every(('draw_sprite_ext(sprCursor,global.dir*0.2,mousex+1,mousey+1,1,1,0,c_black,0.5)',''),('draw_sprite_ext(sprCursor,global.dir*0.2,mousex,mousey,1,1,0,c_white,1)',''))
 # the secret sewer is entered with the mask on and has no French text: with Phil's mask the talk was an empty box with a telephone (a flaw of the original). English there
 CHANGES[('script','scrGetMessage')]=(lambda f:lambda t:once('global.maskon=1 {','global.maskon=1 and room!=rmSecretSewer {')(f(t)))(CHANGES[('script','scrGetMessage')])
+def _then(key,fn):
+    prev=CHANGES.get(key,lambda t:t)
+    CHANGES[key]=lambda t:fn(prev(t))
+# Fades that finish during a Draw event used to draw the room normally for one frame after the screen reached full
+# black. End such an event with a full-screen subtract overlay while the fade is at its end; in objects whose else
+# branch turns fade off before leaving, keep it on for that last frame so the guard still sees it.
+def _brace_end(t,i):
+    assert t[i]=='{',i
+    depth=0
+    while i<len(t):
+        if t[i]=='{':depth+=1
+        elif t[i]=='}':
+            depth-=1
+            if depth==0:return i
+        i+=1
+    raise AssertionError('unclosed brace in GML')
+def _fade_guard(t,drop_reset=False,wrap=None):
+    pat=re.compile(r"if\s*\(?\s*(fade|endfade)\s*(?:==|=)\s*1\s*\)?\s*\{")
+    block=None
+    for m in pat.finditer(t):
+        line=t[t.rfind('\n',0,m.start())+1:m.start()]
+        if '//' in line or '/*' in line:continue
+        op=t.find('{',m.end()-1);cl=_brace_end(t,op);body=t[op+1:cl]
+        if 'bm_subtract' not in body or 'draw_rectangle_color' not in body:continue
+        am=re.search(r"if\s*\(?\s*(c_amount|amount)\s*>\s*0\s*\)?\s*\{",body)
+        if not am:continue
+        io=body.find('{',am.end()-1);ic=_brace_end(body,io);rest=body[ic+1:];em=re.match(r"\s*else\s*\{",rest)
+        if not em:continue
+        eo=ic+1+rest.find('{',em.start());ec=_brace_end(body,eo)
+        rect=re.search(r"draw_rectangle_color\s*\(([^)]*)\)",body[io+1:ic]);args=[x.strip() for x in rect.group(1).split(',')]
+        assert len(args)==9,args
+        rect_white=','.join(args[:4]+['c_white']*4+['0'])
+        block=(op,m.group(1),am.group(1),body,eo,ec,rect_white);break
+    assert block,'fade-out block not found'
+    op,fade,amt,body,eo,ec,rect_white=block
+    if drop_reset:
+        old_else=body[eo+1:ec];new_else=re.sub(r'^\s*'+fade+r'\s*=\s*0[ \t]*','fadeEnd=1\n',old_else,count=1)
+        assert new_else!=old_else,old_else[:80]
+        t=t[:op+1+eo+1]+new_else+t[op+1+ec:]
+    guard='\nif ('+fade+' = 1 and '+amt+' <= 0) {\ndraw_set_blend_mode(bm_subtract)\ndraw_rectangle_color('+rect_white+')\ndraw_set_blend_mode(bm_normal)\n'+('if (fadeEnd = 1) {\n'+fade+' = 0\nfadeEnd=0\n}\n' if drop_reset else '')+'}\n'
+    if wrap:guard='with '+wrap+' {\n'+guard+'}\n'
+    return t.rstrip()+'\n'+guard
+def _fade_guard_end_only(t,fade,amt):
+    m=re.search(r"if\s+"+fade+r"\s*=\s*1\s*\{",t);assert m
+    op=t.find('{',m.end()-1);cl=_brace_end(t,op);body=t[op+1:cl]
+    rect=re.search(r"draw_rectangle_color\s*\(([^)]*)\)",body);assert rect
+    args=[x.strip() for x in rect.group(1).split(',')];assert len(args)==9,args
+    rect_white=','.join(args[:4]+['c_white']*4+['0'])
+    guard='\nif ('+fade+' = 1 and '+amt+' <= 0) {\ndraw_set_blend_mode(bm_subtract)\ndraw_rectangle_color('+rect_white+')\ndraw_set_blend_mode(bm_normal)\n}\n'
+    return t.rstrip()+'\n'+guard
+# Score screens on the PSP are heavy for the graphics chip: skip half of the stacked wave copies (the last one always
+# stays, as with the logo and score details), reuse the size and animation angle of each row and build each number
+# string once instead of three times.
+def _score_stats_step(t):
+    t=once(
+        "ii=0\n"
+        "repeat (1+abs(lengthdir_y(15,amount[i]))) {\n"
+        "draw_set_color(merge_color(merge_color(c_purple,c_fuchsia,0.5-lengthdir_y(0.5,dir*8+i*25)),merge_color(c_white,c_yellow,0.25-lengthdir_y(0.25,dir*12+i*25)),0.5-lengthdir_x(0.5,ii*(180/16))))\n"
+        "dist=((64+i*16)-(room_height/2))*0.25\n"
+        "draw_text_transformed(start_x,64+i*16-lengthdir_y(dist,45-lengthdir_x(45,ii*(180/16))),type[i],1+abs(lengthdir_y(0.25,45-lengthdir_x(45,ii*(180/16)))),1+abs(lengthdir_y(1,45-lengthdir_x(45,ii*(180/16)))),0)\n"
+        "ii+=1\n"
+        "}",
+        "ii=0\n"
+        "times=1+abs(lengthdir_y(15,amount[i]))\n"
+        "dist=((64+i*16)-(room_height/2))*0.25\n"
+        "repeat (times) {\n"
+        "if ii mod 2 = 0 or ii + 2 > times {\n"
+        "waveang=45-lengthdir_x(45,ii*(180/16))\n"
+        "draw_set_color(merge_color(merge_color(c_purple,c_fuchsia,0.5-lengthdir_y(0.5,dir*8+i*25)),merge_color(c_white,c_yellow,0.25-lengthdir_y(0.25,dir*12+i*25)),0.5-lengthdir_x(0.5,ii*(180/16))))\n"
+        "draw_text_transformed(start_x,64+i*16-lengthdir_y(dist,waveang),type[i],1+abs(lengthdir_y(0.25,waveang)),1+abs(lengthdir_y(1,waveang)),0)\n"
+        "}\n"
+        "ii+=1\n"
+        "}",
+    )(t)
+    t=once(
+        "draw_set_halign(fa_right)\n"
+        "draw_set_color(merge_color(c_teal,c_black,0.35+lengthdir_x(0.35,dir*24)))\n"
+        "draw_text_transformed(room_width-66,64+i*16,string(drawbonus[i]),1,1,0)\n"
+        "draw_set_color(merge_color(c_aqua,c_teal,0.35+lengthdir_x(0.35,dir*24)))\n"
+        "draw_text_transformed(room_width-68,64+i*16,string(drawbonus[i]),1,1,0)\n"
+        "draw_set_color(c_white)\n"
+        "draw_text_transformed(room_width-70,64+i*16,string(drawbonus[i]),1,1,0)",
+        "draw_set_halign(fa_right)\n"
+        "valstr=string(drawbonus[i])\n"
+        "draw_set_color(merge_color(c_teal,c_black,0.35+lengthdir_x(0.35,dir*24)))\n"
+        "draw_text_transformed(room_width-66,64+i*16,valstr,1,1,0)\n"
+        "draw_set_color(merge_color(c_aqua,c_teal,0.35+lengthdir_x(0.35,dir*24)))\n"
+        "draw_text_transformed(room_width-68,64+i*16,valstr,1,1,0)\n"
+        "draw_set_color(c_white)\n"
+        "draw_text_transformed(room_width-70,64+i*16,valstr,1,1,0)",
+    )(t)
+    t=once(
+        "times=lengthdir_x(11,dir*15)\n"
+        "if times<1 times=1\n"
+        "if global.myscore<real(string_digits(parscore)) color1=c_red else color1=c_lime\n"
+        "repeat (times) {\n"
+        "draw_set_color(merge_color(color1,c_white,0.5-lengthdir_x(0.5,i*16)))\n"
+        "draw_text_transformed((room_width/2),view_hview[0]-64,string(global.myscore)+parscore,0.65+i*0.005,1+i*0.05,lengthdir_x(4,dir*8))\n"
+        "i+=1\n"
+        "}",
+        "times=lengthdir_x(11,dir*15)\n"
+        "if times<1 times=1\n"
+        "if global.myscore<real(string_digits(parscore)) color1=c_red else color1=c_lime\n"
+        "scorestr=string(global.myscore)+parscore\n"
+        "scoretilt=lengthdir_x(4,dir*8)\n"
+        "repeat (times) {\n"
+        "if i mod 2 = 0 or i + 2 > times {\n"
+        "draw_set_color(merge_color(color1,c_white,0.5-lengthdir_x(0.5,i*16)))\n"
+        "draw_text_transformed((room_width/2),view_hview[0]-64,scorestr,0.65+i*0.005,1+i*0.05,scoretilt)\n"
+        "}\n"
+        "i+=1\n"
+        "}",
+    )(t)
+    return t
+CHANGES[('objScoreStats',(3,'0'))]=_score_stats_step
+# The night/light overlays cover the view with a little room to spare, but the view is tilted by view_angle (up to
+# ~2.7 degrees at the room corners). The old surfaces left a thin strip at the bottom/right uncovered, so a wall was
+# visible there without the darkening. 16 px on every side is enough for that tilt.
+_LIGHT_SURF="global.surf1=surface_create(512,304)"
+CHANGES[('objTutorialLight',(0,'0'))]=once('global.surf1=surface_create(500,288)',_LIGHT_SURF)
+CHANGES[('objTutorialLight',(3,'0'))]=once('global.surf1=surface_create(432,288)',_LIGHT_SURF)
+CHANGES[('objLightingEngine',(0,'0'))]=once('global.surf1=surface_create(500,272)',_LIGHT_SURF)
+CHANGES[('objSequence12Light',(0,'0'))]=once('global.surf1=surface_create(500,288)',_LIGHT_SURF)
+# The pause menu redraws its text surface every frame with stacked copies for the glow. Keep every second copy (and
+# the last one) as with the title and score text, so the opening frames use less chip time and appear without a drop.
+def _pause_copies(t):
+    t=once(
+        "ii=0\n"
+        "repeat (5+lengthdir_x(4,textdir1+i*60)) {\n"
+        "draw_set_color(merge_color(c_teal,c_white,ii*0.1))\n"
+        "draw_text_transformed(start_x,room_height*0.35-ii*0.5,letter,1+ii*0.01,1+ii*0.01,0)\n"
+        "ii+=1\n"
+        "}",
+        "ii=0\n"
+        "times=5+lengthdir_x(4,textdir1+i*60)\n"
+        "repeat (times) {\n"
+        "if ii mod 2 = 0 or ii + 2 > times {\n"
+        "draw_set_color(merge_color(c_teal,c_white,ii*0.1))\n"
+        "draw_text_transformed(start_x,room_height*0.35-ii*0.5,letter,1+ii*0.01,1+ii*0.01,0)\n"
+        "}\n"
+        "ii+=1\n"
+        "}",
+    )(t)
+    return once(
+        "repeat (repeats) {\n"
+        "draw_set_color(merge_color(c_fuchsia,c_white,ii*0.085))\n"
+        "draw_text(room_width/2-56+ii+addx,room_height/2+i*20,choice[i])\n"
+        "ii+=1\n"
+        "}",
+        "repeat (repeats) {\n"
+        "if ii mod 2 = 0 or ii + 2 > repeats {\n"
+        "draw_set_color(merge_color(c_fuchsia,c_white,ii*0.085))\n"
+        "draw_text(room_width/2-56+ii+addx,room_height/2+i*20,choice[i])\n"
+        "}\n"
+        "ii+=1\n"
+        "}",
+    )(t)
+for _obj in ('objPause','objPauseUpdated'):
+    _then((_obj,(3,'0')),_pause_copies)
+_fade_keys=(
+    ('objBandCredits',(8,'0')),('objBikeEnding',(8,'0')),('objCredits',(8,'0')),('objEffectorHouse',(8,'0')),('objEffectorInstant',(8,'0')),
+    ('objHospitalTitle',(8,'0')),('objHospitalTransition',(8,'0')),('objInterlude',(8,'0')),('objLevelSelect',(8,'0')),('objLevelTitle',(8,'0')),
+    ('objMCLevelTitle',(8,'0')),('objMaskUnlock',(8,'0')),('objPartTitle',(8,'0')),('objPause',(8,'0')),('objPauseUpdated',(8,'0')),
+    ('objScoreDetails',(8,'0')),('objScoreStats',(8,'0')),('objShowControls',(8,'0')),('objSteamQuestion',(8,'0')),('objTitle',(8,'0')),('objWeaponUnlock',(8,'0')),
+)
+for _obj,_ev in _fade_keys:
+    _drop=_obj in ('objEffectorHouse','objEffectorInstant')
+    _then((_obj,_ev),lambda t,d=_drop:_fade_guard(t,d))
+# objDizzy draws the hospital floor and its fade inside with objEffectorHospital
+_then(('objDizzy',(8,'64')),lambda t:_fade_guard(t,True,'objEffectorHospital'))
+_then(('objEffector',(8,'0')),lambda t:_fade_guard_end_only(t,'fade','amount'))
+_then(('objTitleUpdated',(8,'0')),lambda t:t.rstrip()+'\nif (fade = 1 and c_amount <= 0) scrMainMenuFadingDraw(c_white, c_white, c_white, c_white)\n')
 class Unit:
     def __init__(s,kind,name,ast,obj=None,ev=None):s.kind,s.name,s.ast,s.obj,s.ev=kind,name,ast,obj,ev
 class Project:

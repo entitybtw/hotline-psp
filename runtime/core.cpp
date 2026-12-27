@@ -48,7 +48,16 @@ float merge_color(float a, float b, float t) {
   return (float)o;
 }
 // ---- text
-Str str(float v) { char b[48]; double r = std::nearbyint((double)v); snprintf(b, sizeof b, r == v ? "%.0f" : "%.2f", r == v ? r + 0.0 : (double)v); return Str::copy(b); }
+Str str(float v) {
+  double r = std::nearbyint((double)v);
+  if (r == v && std::isfinite(v) && !(v == 0 && std::signbit(v)) && r > -1e12 && r < 1e12) {
+    char b[24]; int i = sizeof b; b[--i] = 0; bool neg = r < 0; unsigned long long u = (unsigned long long)(neg ? -r : r);
+    do { b[--i] = (char)('0' + u % 10); u /= 10; } while (u);
+    if (neg) b[--i] = '-';
+    return Str::copy(b + i, sizeof b - i - 1);
+  }
+  char b[48]; snprintf(b, sizeof b, r == v ? "%.0f" : "%.2f", r == v ? r + 0.0 : (double)v); return Str::copy(b);
+}
 float real(const Str& s) { return (float)atof(s.c()); }
 Str string(const Str& s) { return s; }
 Str chr(float c) { char b[2] = {(char)(int)c, 0}; return Str::copy(b); }

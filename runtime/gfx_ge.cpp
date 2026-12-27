@@ -16,7 +16,7 @@
 #include <pspsuspend.h>
 struct Sheet { int at; uint16_t w, h; uint8_t lw, lh, fmt, pad; int packed; }; struct Pic { int first, n; }; struct Part { uint16_t x, y, w, h, u, v, sheet, pal; };
 static uint8_t* tex; static Sheet* sheets; static int* pals; static Pic* pics; static Part* parts; static int nPals; static uint32_t** whitePal;
-struct Own { int w, h, bw; Px* px; bool solid = false; }; static std::vector<Own*> own;    // pictures made while playing: pix = -2, -3, ...
+struct Own { int w, h, bw; Px* px; bool solid = false, sw16 = false, vram16 = false; }; static std::vector<Own*> own;    // pictures made while playing: pix = -2, -3, ... sw16: full-resolution RGB565 snapshot; vram16: linear snapshot in video memory
 #ifdef GECOUNT
 #include "gecount.h"
 #else
@@ -41,7 +41,7 @@ static void useAll(TileMem& m, bool all) { memset(m.used, all ? 255 : 0, sizeof 
 struct Surf : Target { int tw, th; bool full; std::vector<TileMem> t; Px clear = 0; std::vector<Stamp> stamps; bool now = false, exact = false, ready = false; int shape = -1; std::vector<std::pair<TileMem*, std::pair<void*, int>>> runs; };   // stamps: drawn on it, but not done yet: waits until someone looks at the surface, and a clear throws it away. now: it used another surface, so do not wait
 static std::vector<Surf*> waiting, every;
 static Target screen{CANVAS_W, CANVAS_H};
-static Vert* vbuf[2]; static uint32_t* list[2]; static uint16_t ib[IBQ * 6] __attribute__((aligned(64))); static int buf, nq; static uint32_t drawOfs; static bool open_;
+static Vert* vbuf[2]; static uint32_t* list[2]; static uint16_t ib[IBQ * 6] __attribute__((aligned(64))); static int buf, nq; static uint32_t drawOfs, shownOfs; static bool open_;      // shownOfs: the buffer on the screen now (the other one while direct)
 GfxStats gs; static volatile uint32_t geEnd; static uint32_t geStart; static int frames; bool gfxVsync = true;
 static uint32_t now() { return sceKernelGetSystemTimeLow(); }
 // memory the GE may still be reading is handed back two frames later
@@ -53,12 +53,12 @@ static void reap(bool all) { size_t k = 0; for (auto& l : late) if (all || frame
 struct Block { int at, size, sheet; }; static std::vector<Block> blocks;      // the arena from start to end; sheet -1: free
 static int MAXQ = 7000;                                              // quads in a picture and the floor work before it. The most seen in 41 recordings: 1,400; a PSP-1000 has room for 4,000
 static int LISTW = 40 * 1024;      // words in a drawing list. The credits need 137 KB; with memory to spare the list is bigger
-static uint8_t* arena; static int arenaSize, nSheets, nHint; static const uint16_t* hints; struct Art { uint8_t* px; int last; }; static Art* art; bool artBorrowed, artInList;      // artInList: commands not yet handed to the chip name an unpacked sheet
+static uint8_t* arena; static int arenaSize, nSheets, nHint; static const uint16_t* hints; struct Art { uint8_t* px; int last; bool pinned; }; static Art* art; bool artBorrowed, artInList;      // artInList: commands not yet handed to the chip name an unpacked sheet
 static struct { int sheet = -1; uint8_t* px; z_stream z; bool made = false; } job;      // the sheet being unpacked in spare time
 static int sizeOf(const Sheet& h) { return ((h.w * h.h >> (h.fmt ? 0 : 1)) + 63) & ~63; }
 static void wait(); static bool artTake(bool first = false) { void* p = nullptr; int n = 0, e = first ? sceKernelVolatileMemTryLock(0, &p, &n) : sceKernelVolatileMemLock(0, &p, &n);      // at the start a plugin may hold it for good: do without instead of waiting for ever
   if (e < 0 || !p) { pspLog("the extra 4 MB are not available: %08x\n", e); return false; } arena = (uint8_t*)p; arenaSize = n & ~63; return artBorrowed = true; }
-static int nParts;
+static int nParts, nPics;
 static bool artMake() {
   int all = 0; for (int i = 0; i < nSheets; i++) all += sizeOf(sheets[i]); if (!(art = (Art*)calloc(nSheets + 1, sizeof(Art)))) return false;
   if (!smallMemory || !artTake(true)) for (arenaSize = smallMemory ? 3 << 20 : all; !(arena = (uint8_t*)memalign(64, arenaSize)); arenaSize = arenaSize / 2 & ~63) if (arenaSize < 2 << 20) return false;
@@ -68,7 +68,7 @@ static uint8_t* artRoom(int k, int need, int age) {                 // a place f
   for (;;) {
     size_t best = blocks.size(); for (size_t i = 0; i < blocks.size(); i++) if (blocks[i].sheet < 0 && blocks[i].size >= need && (best == blocks.size() || blocks[i].size < blocks[best].size)) best = i;
     if (best < blocks.size()) { Block& b = blocks[best]; int at = b.at, left = b.size - need; b.size = need; b.sheet = k; if (left) blocks.insert(blocks.begin() + best + 1, {at + need, left, -1}); return arena + at; }
-    size_t o = blocks.size(); for (size_t i = 0; i < blocks.size(); i++) if (int s = blocks[i].sheet; s >= 0 && s != job.sheet && art[s].last < frames - age && (o == blocks.size() || art[s].last < art[blocks[o].sheet].last)) o = i;
+    size_t o = blocks.size(); for (size_t i = 0; i < blocks.size(); i++) if (int s = blocks[i].sheet; s >= 0 && s != job.sheet && !art[s].pinned && art[s].last < frames - age && (o == blocks.size() || art[s].last < art[blocks[o].sheet].last)) o = i;
     if (o == blocks.size()) return nullptr; art[blocks[o].sheet].px = nullptr; blocks[o].sheet = -1;
     if (o + 1 < blocks.size() && blocks[o + 1].sheet < 0) { blocks[o].size += blocks[o + 1].size; blocks.erase(blocks.begin() + o + 1); } if (o && blocks[o - 1].sheet < 0) { blocks[o - 1].size += blocks[o].size; blocks.erase(blocks.begin() + o); }
   }
@@ -83,11 +83,18 @@ static uint8_t* unpackSheet(int k) {                                 // needed n
   } gs.art++; gs.artKB += need >> 10; static int step; static uint32_t sum; if (step != frames) step = frames, sum = 0; sum += now() - t; gs.artWorst = std::max(gs.artWorst, sum); return art[k].px;
 }
 static inline uint8_t* pixels(const Sheet& h) { int k = &h - sheets; Art& a = art[k]; a.last = frames; artInList = true; uint8_t* p = a.px; return p ? p : unpackSheet(k); }
-void artIdle(uint32_t us, int room) {                                // up to about `us` of spare time: the sheets this room is known to want soon (tools/art_hints.txt), then, if there is room for everything, all others
-  static int was = -1, at = 0, end = 0, rest = 0; if (room != was) { was = room; at = end = 0; for (int i = 0; i + 1 < nHint && hints[i + 1]; i += 2 + hints[i + 1]) if (hints[i] == room) at = i + 2, end = at + hints[i + 1]; }
+void artIdle(uint32_t us, int room) {                                // up to about `us` of spare time: the sheets this room is known to want soon, then the pause menu's, then, if there is room for everything, all others
+  static int was = -1, at = 0, end = 0, pat = 0, paend = 0, rest = 0; static bool pauseKnown;
+  if (room != was) { was = room; at = end = 0; for (int i = 0; i + 1 < nHint && hints[i + 1]; i += 2 + hints[i + 1]) if (hints[i] == room) at = i + 2, end = at + hints[i + 1]; }
+  if (!pauseKnown) {
+    pauseKnown = true; int pid = pauseRoomId();
+    for (int i = 0; i + 1 < nHint && hints[i + 1]; i += 2 + hints[i + 1]) if (hints[i] == pid) pat = i + 2, paend = pat + hints[i + 1];
+  }
   for (uint32_t t = now(); now() - t < us;) {
     if (job.sheet < 0) {
-      int k = -1; while (at < end && k < 0) { k = hints[at++]; if (k >= nSheets || art[k].px) { if (k < nSheets) art[k].last = frames; k = -1; } } if (k < 0 && !smallMemory) while (rest < nSheets && k < 0) { k = rest++; if (art[k].px) k = -1; } if (k < 0) return;
+      int k = -1; while (at < end && k < 0) { k = hints[at++]; if (k >= nSheets || art[k].px) { if (k < nSheets) art[k].last = frames; k = -1; } }
+      while (pat < paend && k < 0) { k = hints[pat++]; if (k >= nSheets || art[k].px) { if (k < nSheets) art[k].last = frames; k = -1; } }
+      if (k < 0 && !smallMemory) while (rest < nSheets && k < 0) { k = rest++; if (art[k].px) k = -1; } if (k < 0) return;
       uint8_t* p = artRoom(k, sizeOf(sheets[k]), 600); if (!p) return; if (!job.made) { if (inflateInit2(&job.z, -15) != Z_OK) return; job.made = true; } else inflateReset(&job.z);
       job.sheet = k; job.px = p; art[k].last = frames; job.z.next_in = tex + sheets[k].at; job.z.avail_in = sheets[k].packed; job.z.next_out = p; gs.artAhead++;
     } jobStep(8192);
@@ -100,7 +107,7 @@ static bool glowLost; void gfxWoke() { glowLost = true; } void gfxWipe() { wait(
 void artWake() { if (!artTake()) { static uint8_t* own_; if (!own_) own_ = (uint8_t*)memalign(64, 2 << 20); arena = own_; arenaSize = own_ ? 2 << 20 : 0; } blocks.assign(1, {0, arenaSize, -1}); }
 bool gfxLoad(const std::string& dir) {
   size_t size; tex = loadFile(dir + "/tex", size); if (!tex) { pspLog("cannot load the pictures\n"); return false; }
-  if (memcmp(tex, "HMT2", 4)) return false; int* h = (int*)(tex + 4); sheets = (Sheet*)(h + 5); nSheets = h[0]; nHint = h[4]; pals = (int*)(sheets + h[0]); nPals = h[1]; pics = (Pic*)(pals + h[1]); parts = (Part*)(pics + h[2]); nParts = h[3]; hints = (const uint16_t*)(parts + h[3]); if (!artMake()) { pspLog("no memory for the pictures\n"); return false; }
+  if (memcmp(tex, "HMT2", 4)) return false; int* h = (int*)(tex + 4); sheets = (Sheet*)(h + 5); nSheets = h[0]; nHint = h[4]; pals = (int*)(sheets + h[0]); nPals = h[1]; pics = (Pic*)(pals + h[1]); parts = (Part*)(pics + h[2]); nParts = h[3]; nPics = h[2]; hints = (const uint16_t*)(parts + h[3]); if (!artMake()) { pspLog("no memory for the pictures\n"); return false; }
   whitePal = (uint32_t**)calloc(nPals, sizeof(void*)); sceKernelDcacheWritebackInvalidateAll(); return true;
 }
 // ---- state: one batch grows until something changes
@@ -132,7 +139,7 @@ static void apply(const State& s) {
     }
   } else if (s.kind == 2) { if (on.kind != 2 || on.p != s.p) { sceGuTexMode(GU_PSM_5551, 0, 0, GU_FALSE); sceGuTexImage(0, TS, TS, TS, s.p); sceGuTexScale(1024.0f / TS, 1024.0f / TS); } }
   else if (s.kind == 4) { if (on.kind != 4 || on.p != s.p) { sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE); sceGuTexImage(0, TS, TS, TS, s.p); sceGuTexScale(1024.0f / TS, 1024.0f / TS); } }
-  else if (s.kind == 3) { const Own* o = (const Own*)s.p; if (o->solid) sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB), noAlpha = true; sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE); sceGuTexImage(0, 512, 512, o->bw, o->px); sceGuTexScale(2, 2); }
+  else if (s.kind == 3) { const Own* o = (const Own*)s.p; if (o->solid) sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB), noAlpha = true; if (o->sw16) { sceGuTexMode(GU_PSM_5650, 0, 0, o->vram16 ? GU_FALSE : GU_TRUE); sceGuTexImage(0, 512, 512, 512, o->px); } else { sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE); sceGuTexImage(0, 512, 512, o->bw, o->px); } sceGuTexScale(2, 2); }
   on = s;
 }
 static int ticks; static bool listNear() { if (++ticks & 15) return false; int n = sceGuCheckList(); gs.listMost = std::max(gs.listMost, n); return n > LISTW * 4 - 12288; }      // looks every 16th time. 12 KB are left then: more than 16 batches, tiles or matrices take (at most some 500 bytes each)
@@ -423,8 +430,9 @@ static void commit(Surf* f) {                                        // GE only:
     for (auto& s : stamps) { int a = std::max(0, s.x0 - X), b = std::max(0, s.y0 - Y), c = std::min((int)TS, s.x1 - X), d = std::min((int)TS, s.y1 - Y); if (c <= a || d <= b) continue; x0 = std::min(x0, a); y0 = std::min(y0, b); x1 = std::max(x1, c); y1 = std::max(y1, d); }
     if (x1 <= x0) continue; if (!m.px && !newTile(m, f->full)) { gs.dropped++; continue; } if (listNear()) { spill(); enter(); } bool direct = m.mem == VID; if (f->full) sceGuDrawBufferList(psm, (void*)(direct ? (uint32_t)m.px - 0x04000000 : SCRATCH), TS);
     if (m.live && !direct) { x0 &= ~7; x1 = (x1 + 7) & ~7; sceGuCopyImage(psm, x0, y0, x1 - x0, y1 - y0, TS, m.px, x0, y0, TS, vs); sceGuTexSync(); on.kind = -1; }
-    sceGuScissor(0, 0, TS, TS); proj(X + TS / 2, Y + TS / 2, TS / 2, TS / 2);
-    const bool fresh = !m.live; if (!m.live) { x0 = y0 = 0; x1 = y1 = TS; sceGuClearColor(f->clear); sceGuClearStencil(f->clear >> 24); sceGuClear(GU_COLOR_BUFFER_BIT | GU_STENCIL_BUFFER_BIT); m.live = true; m.least = m.most = f->clear >> 24; if (f->clear >> 24) useAll(m, true); }
+    const int vw = std::min((int)TS, f->w - X), vh = std::min((int)TS, f->h - Y);
+    sceGuScissor(0, 0, vw, vh); proj(X + TS / 2, Y + TS / 2, TS / 2, TS / 2);
+    const bool fresh = !m.live; if (!m.live) { x0 = y0 = 0; x1 = vw; y1 = vh; sceGuClearColor(f->clear); sceGuClearStencil(f->clear >> 24); sceGuClear(GU_COLOR_BUFFER_BIT | GU_STENCIL_BUFFER_BIT); m.live = true; m.least = m.most = f->clear >> 24; if (f->clear >> 24) useAll(m, true); }
     sceGuScissor(x0, y0, x1 - x0, y1 - y0);
     const uint32_t at = direct ? (uint32_t)m.px - 0x04000000 : SCRATCH; uint32_t help = direct ? (uint32_t)SCRATCH : freeTiles[VID].empty() ? 0 : (uint32_t)freeTiles[VID].back() - 0x04000000; bool any = false; int bx0 = TS, by0 = TS, bx1 = 0, by1 = 0;
     if (!f->full || roughText || !twoKinds) help = 0; if (help) for (auto& s : stamps) if (s.x1 > X && s.y1 > Y && s.x0 < X + TS && s.y0 < Y + TS) { if (s.s.kind > 1 || s.s.blend > 1 || nq + 1000 > MAXQ) { help = 0; break; } any = any || partial(s); bx0 = std::min(bx0, std::max(0, s.x0 - X)); by0 = std::min(by0, std::max(0, s.y0 - Y)); bx1 = std::max(bx1, std::min((int)TS, s.x1 - X)); by1 = std::max(by1, std::min((int)TS, s.y1 - Y)); }
@@ -554,14 +562,29 @@ static Px* readScreen(uint32_t ofs) {                                // the GE c
   Px* p = (Px*)memalign(64, FB); if (!p) return nullptr; static uint32_t l[64] __attribute__((aligned(64))); sceKernelDcacheWritebackInvalidateRange(p, FB);
   sceGuStart(GU_DIRECT, l); sceGuCopyImage(GU_PSM_8888, 0, 0, 480, 272, 512, (void*)(0x04000000 + ofs), 0, 0, 512, p); sceGuTexSync(); sceGuFinish(); wait(); sceKernelDcacheInvalidateRange(p, FB); return p;
 }
+static uint16_t* pauseTiles; static int pauseFreeAt = -1000000;      // five video tiles kept for the 512x270 RGB565 pause snapshot
+static void pauseSnapshotGE() {      // draw the displayed frame into the reserved tiles at 1:1: the chip copies and converts it
+  flush(); base(); const uint32_t dstOfs = (uint32_t)((uint8_t*)pauseTiles - (uint8_t*)0x04000000);
+  sceGuDrawBufferList(GU_PSM_5650, (void*)dstOfs, 512); sceGuOffset(2048 - 240, 2048 - 135); sceGuViewport(2048, 2048, 480, 270); sceGuScissor(0, 0, 480, 270);
+  proj(240, 135, 240, 135);
+  sceGuDisable(GU_BLEND); sceGuDisable(GU_ALPHA_TEST); sceGuDisable(GU_FOG); sceGuDisable(GU_STENCIL_TEST); sceGuDisable(GU_DEPTH_TEST); sceGuPixelMask(0); sceGuEnable(GU_TEXTURE_2D);
+  sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE); sceGuTexImage(0, 512, 512, 512, (void*)(0x04000000 + shownOfs)); sceGuTexScale(1024.0f / 512, 1024.0f / 512); sceGuTexFilter(GU_NEAREST, GU_NEAREST); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB);
+  static uint16_t idx[6] __attribute__((aligned(16))) = {0, 1, 2, 0, 2, 3}; static Vert v[4] __attribute__((aligned(64)));
+  v[0] = {0, (uint16_t)(1 * 32), 0xffffffffu, 0.0f, 0.0f, 0.0f}; v[1] = {(uint16_t)(480 * 32), (uint16_t)(1 * 32), 0xffffffffu, 480.0f, 0.0f, 0.0f}; v[2] = {(uint16_t)(480 * 32), (uint16_t)(271 * 32), 0xffffffffu, 480.0f, 270.0f, 0.0f}; v[3] = {0, (uint16_t)(271 * 32), 0xffffffffu, 0.0f, 270.0f, 0.0f};
+  sceGuDrawArray(GU_TRIANGLES, VT, 6, idx, v); sceGuTexSync(); sceGuTexFlush(); base(); on = State(); cur = State(); first = nq;
+}
 int beGrab(Target* s, int x, int y, int w, int h) {
-  if (!open_) return -1; if (s == &screen && tgt == &screen) if (Px* p = (Px*)memalign(64, (((w + 7) & ~7) * h * 4 + 63) & ~63)) {      // for the pause menu: the GE copies it on its way, nobody waits for it, and its alpha bytes are not looked at (solid)
-    Own* o = new Own{w, h, (w + 7) & ~7, p}; o->solid = true; sceKernelDcacheWritebackInvalidateRange(p, ((((w + 7) & ~7) * h * 4 + 63) & ~63)); /* else old contents of this memory, still in the cache, could be written over the picture later */ flush(); if (listNear()) spill(); sceGuCopyImage(GU_PSM_8888, x, y + 1, w, h, 512, (void*)(0x04000000 + drawOfs), 0, 0, o->bw, p); sceGuTexSync(); sceGuTexFlush(); on.kind = -1; own.push_back(o); return -1 - (int)own.size();
+  if (!open_) return -1;
+  if (s == &screen && tgt == &screen && pauseTiles && frames >= pauseFreeAt && x == 0 && y == 0 && w == CANVAS_W && h == CANVAS_H) {
+    pauseSnapshotGE(); Own* o = new Own{w, h, 512, (Px*)pauseTiles}; o->solid = o->sw16 = o->vram16 = true; pauseFreeAt = 1 << 30; own.push_back(o); return -1 - (int)own.size();
+  }
+  if (s == &screen && tgt == &screen) if (Px* p = (Px*)memalign(64, (((w + 7) & ~7) * h * 4 + 63) & ~63)) {      // for the pause menu: the GE copies it on its way, nobody waits for it, and its alpha bytes are not looked at (solid)
+    Own* o = new Own{w, h, (w + 7) & ~7, p}; o->solid = true; sceKernelDcacheWritebackInvalidateRange(p, ((((w + 7) & ~7) * h * 4 + 63) & ~63)); /* else old contents of this memory, still in the cache, could be written over the picture later */ flush(); if (listNear()) spill(); sceGuCopyImage(GU_PSM_8888, x, y + 1, w, h, 512, (void*)(0x04000000 + shownOfs), 0, 0, o->bw, p); sceGuTexSync(); sceGuTexFlush(); on.kind = -1; own.push_back(o); return -1 - (int)own.size();
   }
   runNow(); reap(true); Own* o = new Own{w, h, (w + 7) & ~7, nullptr}; int size = (o->bw * h * 4 + 63) & ~63; o->px = (Px*)memalign(64, size); if (!o->px && gfxGiveBack()) o->px = (Px*)memalign(64, size); if (!o->px && art[nSheets].last != KEPT) if ((o->px = (Px*)artRoom(nSheets, size, 0))) art[nSheets].last = KEPT, inArena = o;      // no piece of 0.5 MB left after hours of play: among the unpacked sheets
   if (!o->px) { delete o; start(); return -1; }
   if (s == &screen) {                                                // the GE copies it out: emulators do not keep video memory readable
-    static uint32_t l[64] __attribute__((aligned(64))); sceKernelDcacheWritebackInvalidateRange(o->px, size); sceGuStart(GU_DIRECT, l); sceGuCopyImage(GU_PSM_8888, x, y + 1, w, h, 512, (void*)(0x04000000 + drawOfs), 0, 0, o->bw, o->px); sceGuTexSync(); sceGuFinish(); wait(); sceKernelDcacheInvalidateRange(o->px, size);
+    static uint32_t l[64] __attribute__((aligned(64))); sceKernelDcacheWritebackInvalidateRange(o->px, size); sceGuStart(GU_DIRECT, l); sceGuCopyImage(GU_PSM_8888, x, y + 1, w, h, 512, (void*)(0x04000000 + shownOfs), 0, 0, o->bw, o->px); sceGuTexSync(); sceGuFinish(); wait(); sceKernelDcacheInvalidateRange(o->px, size);
     for (int i = 0; i < o->bw * h; i++) o->px[i] |= 0xff000000u; start(); sceKernelDcacheWritebackRange(o->px, size); own.push_back(o); return -1 - (int)own.size();
   }
   std::vector<Px*> copy; if (s != &screen && ((Surf*)s)->full) for (auto& m : ((Surf*)s)->t) {
@@ -571,9 +594,10 @@ int beGrab(Target* s, int x, int y, int w, int h) {
   for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) { int X = x + i, Y = y + j; Px c; { Surf* f = (Surf*)s; auto& m = f->t[Y / TS * f->tw + X / TS]; if (!m.live || (f->full && !copy[Y / TS * f->tw + X / TS])) c = f->clear; else if (f->full) c = copy[Y / TS * f->tw + X / TS][Y % TS * TS + X % TS]; else { int k = ((uint16_t*)((uint32_t)m.px | 0x40000000))[Y % TS * TS + X % TS], r = k & 31, g = k >> 5 & 31, b = k >> 10 & 31; c = (r << 3 | r >> 2) | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2) << 16 | (k >> 15 ? 0xff000000u : 0); } } o->px[j * o->bw + i] = c; }
   for (auto* q : copy) free(q); start(); sceKernelDcacheWritebackRange(o->px, (o->bw * h * 4 + 63) & ~63); own.push_back(o); return -1 - (int)own.size();
 }
-void beDrop(int pix) { if (pix > -2) return; Own*& o = own[-2 - pix]; if (o) { if (o == inArena) inArena = nullptr, art[nSheets].last = frames; else later(o->px, -1); delete o; o = nullptr; } }
+void beDrop(int pix) { if (pix > -2) return; Own*& o = own[-2 - pix]; if (o) { if (o == inArena) inArena = nullptr, art[nSheets].last = frames; else if (o->vram16) pauseFreeAt = frames + 3; else later(o->px, -1); delete o; o = nullptr; } }
 void gfxInit() {
-  for (int a = SCRATCH + TS * TS * 4; a + TS * TS * 4 <= 2 << 20; a += TS * TS * 4) freeTiles[VID].push_back((uint16_t*)(0x04000000 + a));
+  const int reserve = 5 * TS * TS * 4; for (int a = SCRATCH + TS * TS * 4; a + TS * TS * 4 + reserve <= 2 << 20; a += TS * TS * 4) freeTiles[VID].push_back((uint16_t*)(0x04000000 + a));
+  pauseTiles = (uint16_t*)(0x04000000 + (2 << 20) - reserve);      // 512x270 RGB565: 276,480 bytes in five tiles
   if (smallMemory) MAXQ = 4000; else LISTW = 64 * 1024; for (int i = 0; i < 2; i++) { vbuf[i] = (Vert*)memalign(64, MAXQ * 4 * sizeof(Vert)); list[i] = (uint32_t*)memalign(64, (LISTW + 256) * 4); }
   for (int i = 0; i < IBQ; i++) { const int k[6] = {0, 1, 2, 0, 2, 3}; for (int j = 0; j < 6; j++) ib[i * 6 + j] = i * 4 + k[j]; } sceKernelDcacheWritebackInvalidateAll();
   sceGuInit(); sceGuStart(GU_DIRECT, list[0]); sceGuDrawBuffer(GU_PSM_8888, (void*)0, 512); sceGuDispBuffer(480, 272, (void*)FB, 512); sceGuScissor(0, 0, 480, 272); sceGuEnable(GU_SCISSOR_TEST); sceGuClearColor(0); sceGuClear(GU_COLOR_BUFFER_BIT); sceGuFinish(); wait();
@@ -587,11 +611,29 @@ static void shot(const char* name) {
 bool gfxDirect; static bool direct; static int easy; static uint32_t vbl, lastGe;      // direct: the picture appears one refresh earlier, while step and drawing fit into one
 static void vblank() { uint32_t v = vbl; if (gfxVsync) { sceDisplayWaitVblankStart(); if (!sceDisplayIsVblank()) gs.late++; } vbl = now(); if (direct && vbl - v > 20000) direct = false, easy = 0, gs.back++; }
 // call it before vblank(): the system changes the picture itself at the refresh. Changed by this thread after the wait, it tore whenever the sound threads, which go first, held it up for longer than the 0.8 ms between two pictures (gs.late counts those)
-static void show(uint32_t ofs) { sceDisplaySetFrameBuf((void*)(0x44000000 + ofs), 512, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME); }
-void beBegin() { gs.quads = gs.batches = gs.stamps = gs.tileQuads = 0; reap(false); }
+static void show(uint32_t ofs) { sceDisplaySetFrameBuf((void*)(0x44000000 + ofs), 512, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME); shownOfs = ofs; }
+void beBegin() { gs.quads = gs.batches = gs.stamps = gs.tileQuads = gs.shot = 0; reap(false); }
+void bePresentSkip() {
+  if (!open_ || !paintScreen) return;
+  if (direct) { vblank(); return; }
+  wait(); show(drawOfs ? 0 : FB); vblank();
+}
+void beClearPinned() { if (art) for (int i = 0; i < nSheets; i++) art[i].pinned = false; }
+void beWarmPicture(int pix) {
+  if (pix < 0 || pix >= nPics) return;
+  const Pic& p = pics[pix];
+  for (int i = 0; i < p.n; i++) {
+    int s = parts[p.first + i].sheet;
+    if (s < nSheets) { art[s].pinned = true; if (!art[s].px) unpackSheet(s); }
+  }
+}
 void beEnd() {
   if (!open_) return; if (!paintScreen) { gs.wait = 0; return; }                 // skipped picture: surface work stays in the open list for the next one
-  flush(); while (!waiting.empty()) commit(waiting.back()); gs.listMost = std::max(gs.listMost, sceGuCheckList()); gs.quadMost = std::max(gs.quadMost, nq); sceGuFinish(); open_ = false; gcPicture(); uint32_t a = now(); wait(); const bool fits = gfxDirect && gfxVsync && gfxShotName.empty() && a - vbl + lastGe < 14500; bool drop = false;
+  flush(); while (!waiting.empty()) commit(waiting.back()); gs.listMost = std::max(gs.listMost, sceGuCheckList()); gs.quadMost = std::max(gs.quadMost, nq);
+  { void* fb = (void*)(0x04000000 + drawOfs);                   // the 480x270 picture is centred on the 480x272 screen: fill its two spare rows with the edge pixels
+    sceGuCopyImage(GU_PSM_8888, 0, 1, 480, 1, 512, fb, 0, 0, 512, fb);
+    sceGuCopyImage(GU_PSM_8888, 0, 270, 480, 1, 512, fb, 0, 271, 512, fb); }
+  sceGuFinish(); open_ = false; gcPicture(); uint32_t a = now(); wait(); const bool fits = gfxDirect && gfxVsync && gfxShotName.empty() && a - vbl + lastGe < 14500; bool drop = false;
   if (direct && fits) { gs.early++; kick(); wait(); lastGe = geEnd - geStart; show(drawOfs); vblank(); }
   else if (direct) { gs.back++; kick(); direct = false; easy = 0; if (now() - vbl < 16000) vblank(); }      // too slow for that: back to drawing during the next step. This buffer is not on the screen, so it may start at once
   else { lastGe = geEnd - geStart; show(drawOfs ? 0 : FB); vblank(); kick(); easy = fits ? easy + 1 : 0; if (easy >= 30) direct = drop = true; }      // going over: the next picture replaces this one before it was shown
@@ -601,7 +643,7 @@ void beEnd() {
   // half see-through text costs the chip up to a third more: a room where that is too much goes on without
   { static int room = -1, slow; if (room != (int)R.room) room = (int)R.room, slow = 0, roughText = false; if (helped && lastGe > 15500 && ++slow == 4) roughText = true, pspLog("the chip took %d us: plain text from now on in this room\n", (int)lastGe); helped = false; }
   gs.ge = lastGe; gs.wait = now() - a; buf ^= 1; if (!drop) drawOfs = drawOfs ? 0 : FB; frames++; nq = 0; for (auto* s : every) if (s->exact) forget(s);      // its corners were in this picture's list
-  if (!gfxShotName.empty()) { shot(gfxShotName.c_str()); gfxShotName.clear(); } start();
+  if (!gfxShotName.empty()) { uint32_t s = now(); shot(gfxShotName.c_str()); gs.shot = now() - s; gfxShotName.clear(); } start();
 }
 void gfxEnd() { if (open_) { sceGuFinish(); open_ = false; } wait(); sceGuDisplay(GU_FALSE); artSleep(); sceGuTerm(); }
 #endif

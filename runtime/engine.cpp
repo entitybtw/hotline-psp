@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 extern "C" float rt_sind(float, int);
+void gfxPresentSkip();
 std::vector<Sprite> sprites; std::vector<Image> images; std::vector<Font> fonts; std::vector<int> soundLen; std::vector<Room> rooms;
 std::vector<uint8_t> masks; static std::string packDir; bool smallMemory; int (*rt_free)();      // smallMemory: PSP-1000; rt_free: bytes still free, if known
 // collision masks: the PSP's pack keeps each one compressed (2.0 -> 0.3 MB) and unpacks it at its first use; a chapter uses less than 0.2 MB of them
@@ -34,9 +35,9 @@ bool loadPack(const char* dir) {
   }
   int n = I(); masksPacked = n < 0; if (masksPacked) n = I(); masks.assign(p, p + n); if (masks.empty()) masks.resize(1); for (auto& s : sprites) for (auto& f : s.f) if (f.mask < 0) f.bits = masks.data(); else if (!masksPacked) f.bits = &masks[f.mask]; free(m); packDir = dir; extern bool roomsWhole(const std::string&); if (!roomsWhole(dir)) { rt_warn("rooms.z is missing or cut short"); return false; } return gfxLoad(dir);
 }
-static int pauseRoom() { static const int k = [] { int k = 0; while (k < N_room && strcmp(NAMES_room[k], "rmPause")) k++; return k; }(); return k; }
+int pauseRoomId() { static const int k = [] { int k = 0; while (k < N_room && strcmp(NAMES_room[k], "rmPause")) k++; return k; }(); return k; }
 static void readRoom(Room& r) {
-  static Room kept; static bool have; const bool pause = &r == &rooms[pauseRoom()]; if (pause && have) { r.inst = kept.inst; r.tile = kept.tile; return; }      // the pause menu's room stays in memory: reading it from the card held the game up for some 40 ms at every pause
+  static Room kept; static bool have; const bool pause = &r == &rooms[pauseRoomId()]; if (pause && have) { r.inst = kept.inst; r.tile = kept.tile; return; }      // the pause menu's room stays in memory: reading it from the card held the game up for some 40 ms at every pause
   static_assert(sizeof(InstDef) == 28 && sizeof(Tile) == 36, "rooms.bin layout"); r.inst.resize(r.ninst); r.tile.resize(r.ntile);
   size_t a = 28 * r.ninst, b = 36 * r.ntile; std::vector<uint8_t> d(a + b);
   if (!readRoomData(packDir, (int)(&r - rooms.data()), r.at, d.data(), a + b)) { r.inst.clear(); r.tile.clear(); rt_warn("room data is missing or damaged"); return; }
@@ -460,12 +461,13 @@ void eventAll(int type, int sub, bool visibleOnly) { all(type, sub, visibleOnly)
 static const CodeDef* codeFor(int room, int inst) { static std::map<std::pair<int, int>, const CodeDef*> m; if (m.empty()) for (const CodeDef* c = ROOMCODE; c->fn; c++) m[{c->room, c->inst}] = c; auto f = m.find({room, inst}); return f == m.end() ? nullptr : f->second; }
 static Instance* nobody() { static Instance* n = new Instance(); *n = Instance(); n->id = -4; return n; }
 static void enter(int r) {
+  if (started && (int)R.room == pauseRoomId()) gfxDropShot();
   closeMasks();
   bool first = !started;
   if (started) all(7, 5);
   if (started) {                                                   // leave: keep persistent instances, stash or drop the rest
     std::vector<Instance*> keep, rest; for (auto* i : rt_all()) (i->dead ? rest : T(i->persistent) ? keep : rest).push_back(i);
-    if (T(R.room_persistent)) { auto& s = stash[(int)R.room]; s.inst.clear(); for (auto* i : rest) if (i->dead) delete i; else s.inst.push_back(i); s.left = std::make_shared<Left>(); s.left->tiles = tiles; s.left->hidden = layerHidden; s.left->vars = R; }
+    if (T(R.room_persistent)) { auto& s = stash[(int)R.room]; s.inst.clear(); for (auto* i : rest) if (i->dead) delete i; else s.inst.push_back(i); s.left = std::make_shared<Left>(); s.left->tiles = std::move(tiles); s.left->hidden = std::move(layerHidden); s.left->vars = R; }
     else for (auto* i : rest) delete i;
     rt_set_live(keep, 0);
   }
@@ -478,7 +480,7 @@ static void enter(int r) {
   }
   stillLayout(); gfxMouse(); auto f = stash.find(r);
   if (f != stash.end()) {                                          // back in a persistent room: it carries on as it was
-    auto l = rt_all(); l.insert(l.end(), f->second.inst.begin(), f->second.inst.end()); std::stable_sort(l.begin(), l.end(), [](Instance* a, Instance* b) { return a->id < b->id; }); rt_set_live(l, 0); tilesVer++; tiles = f->second.left->tiles; layerHidden = f->second.left->hidden;
+    auto l = rt_all(); l.insert(l.end(), f->second.inst.begin(), f->second.inst.end()); std::stable_sort(l.begin(), l.end(), [](Instance* a, Instance* b) { return a->id < b->id; }); rt_set_live(l, 0); tilesVer++; if (f->second.left.use_count() == 1) { tiles = std::move(f->second.left->tiles); layerHidden = std::move(f->second.left->hidden); } else { tiles = f->second.left->tiles; layerHidden = f->second.left->hidden; }
     EngineVars& o = f->second.left->vars; memcpy(R.view_xview, o.view_xview, sizeof(float) * 8 * 13); stash.erase(f);
   } else {
     readRoom(*here); tilesVer++; tiles = here->tile; layerHidden.clear(); std::vector<std::pair<Instance*, int>> made;
@@ -525,13 +527,13 @@ static void load(const Save& s) {
   std::vector<Instance*> l(all_.begin(), all_.begin() + s.inst.size()); size_t at = s.inst.size(); rt_set_live(l, s.next); float t = R.current_time; G = s.g; R = s.r; R.current_time = t; runsStale = true; if (!(tiles == s.tiles)) { tilesVer++; tiles = s.tiles; } layerHidden = s.hidden; here = &rooms[s.room]; stillLayout();
   for (auto& k : s.stash) { auto& d = stash[k.first]; d.left = k.second; d.inst.assign(all_.begin() + at, all_.begin() + at + k.second->inst.size()); at += k.second->inst.size(); }
 }
-void gameStart() { index(); static Input none; input = &none; gfxMouse(); G = fresh; if (pauseRoom() < N_room) readRoom(rooms[pauseRoom()]); enter(0); }
+void gameStart() { index(); static Input none; input = &none; gfxMouse(); G = fresh; if (pauseRoomId() < N_room) readRoom(rooms[pauseRoomId()]); enter(0); }
 int stashed() { int n = 0; for (auto& s : stash) n += (int)s.second.inst.size(); return n; }      // tests
 static void settlePending() {
   for (int n = 0; pend && pend != END && n < 20; n++) {
     int p = pend; pend = NONE;
     auto note = [&](const char* w) { if (rt_log) { char b[80]; snprintf(b, sizeof b, "%s %s", w, NAMES_room[(int)R.room]); rt_log(b); } }; note("leaving");
-    const int PAUSE = pauseRoom();
+    const int PAUSE = pauseRoomId();
     if (p == GOTO) { const bool quick = pendRoom == PAUSE || ((int)R.room == PAUSE && stash.count(pendRoom)); enter(pendRoom); if (!quick) sweepSurfaces(), rt_free && rt_free() < 4 << 20 && gfxGiveBack(); }      // into the pause menu and back without the search for unused surfaces: 5 ms, and it held up the menu. The next real change of rooms does it
     else if (p == LOAD) {
       load(*saves[pendFile]), sweepSurfaces(true); if (pendFile == key("restart.dat") && musSong != saves[pendFile]->song) { if (saves[pendFile]->song < 0) musStop(); else audio_play_sound(G.v_currentsong, 100, 1); }      // Restart from a home, a shop or a boss: its song went on in the chapter's first room
@@ -593,7 +595,7 @@ bool gameStep(const Input& in) {
   snap = rt_all(); for (auto* i : snap) if ((i->runs || i->path_index >= 0) && usable(i) && !pend) advance(i);
   { auto f = objsWith.find(7 << 16); if (f != objsWith.end()) for (int o : f->second) each(o, [&](Instance* i) { boxOf(i); auto& b = i->box; if (b.r < 0 || b.b < 0 || b.l > here->w || b.t > here->h) rt_event(i, i, 7, 0); }); }
   collisions(); all(3, 2); rt_sweep();
-  uint32_t t1 = rt_clock ? rt_clock() : 0; if (!pend) drawFrame(); if (rt_clock) { uint32_t t2 = rt_clock(); tLogic = t1 - t0; tDraw = t2 - t1; } rt_sweep(); before = in; if (!pend) readyStep(); settlePending(); return pend != END;
+  uint32_t t1 = rt_clock ? rt_clock() : 0; if (!pend) drawFrame(); else gfxPresentSkip(); if (rt_clock) { uint32_t t2 = rt_clock(); tLogic = t1 - t0; tDraw = t2 - t1; } rt_sweep(); before = in; if (!pend) readyStep(); settlePending(); return pend != END;
 }
 uint32_t stateHash() {
   uint32_t h = 2166136261u; auto add = [&](const void* p, size_t n) { for (size_t k = 0; k < n; k++) h = (h ^ ((const uint8_t*)p)[k]) * 16777619u; };

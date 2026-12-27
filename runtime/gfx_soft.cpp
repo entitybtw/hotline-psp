@@ -29,6 +29,9 @@ bool beTiled(const Tex&, int, int, int, int, int, int, float, const float*) { re
 Mesh* beMesh(const std::vector<const Tile*>&) { return nullptr; } void beMeshFree(Mesh*) {} void beMeshDraw(Mesh*, const float*, float, float, float, float) {}
 void beBegin() {}
 void beEnd() { if (paintScreen) for (auto& p : screen.px) p |= 0xff000000u; }
+void bePresentSkip() {}
+void beClearPinned() {}
+void beWarmPicture(int) {}
 static inline void put(Px& d, float r, float g, float b, float a) {
   float dr = d & 255, dg = d >> 8 & 255, db = d >> 16 & 255, da = d >> 24; a = a < 0 ? 0 : a > 1 ? 1 : a; float A = a * 255;
   auto q = [](float v) { return (Px)(v >= 255 ? 255 : v <= 0 ? 0 : (int)(v + .5f)); };

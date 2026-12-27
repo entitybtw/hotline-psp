@@ -18,6 +18,7 @@ extern std::vector<uint8_t> masks; extern bool smallMemory; extern int (*rt_free
 extern std::vector<Tile> tiles; extern int tilesVer;                // tilesVer goes up whenever tiles change
 extern std::map<int, bool> layerHidden; extern Room* here; extern int frameNo; extern void (*rt_log)(const char*); extern void (*rt_profile)(int obj, int type, bool enter);
 bool loadPack(const char* dir); uint8_t* loadFile(const std::string& base, size_t& size); bool readRoomData(const std::string& dir, int room, int at, void* out, size_t size);
+int pauseRoomId();
 void unlockAll(bool letters = false); std::string saveText(); bool saveRestore(const std::string& text); extern int filesVer;   // progress and settings as one text; filesVer goes up when the game writes a file
 // input for the coming step: keys by GameMaker code, mouse in display coordinates
 struct Input { bool key[256] = {}; bool button[4] = {}; int wheel = 0; float mx = 720, my = 405; };
@@ -28,7 +29,7 @@ constexpr int SURF = 8000001; constexpr uint32_t SURF_BITS = 0x4a800000u | (SURF
 inline bool surfaceWord(uint32_t v) { v -= SURF_BITS; return v < 1u << 21 && !(v & 1); } inline uint32_t surfaceOf(uint32_t v) { return (v - SURF_BITS) / 2; }
 void surfaceNames(const void* p, size_t n, std::vector<uint32_t>& out);   // every number in this memory that could name a surface
 void surfaceSweep(const std::vector<uint32_t>& names); int surfaceCount(); int gfxGiveBack();       // free the surfaces not named
-void drawFrame(); const uint32_t* canvas(); void gfxMouse();
+void drawFrame(); const uint32_t* canvas(); void gfxMouse(); void gfxDropShot();
 int spriteFrames(float s); void soundTick();
 extern const Input* input; extern Input before;
 std::vector<Instance*>& rt_all(); std::vector<uint16_t>& rt_objs(); const std::vector<Instance*>& rt_own(int obj); const std::vector<Instance*>& rt_group(float t); Instance* rt_new(int, float, float); bool rt_event(Instance*, Instance*, int, int); void* rt_drawOf(int obj);
