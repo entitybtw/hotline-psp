@@ -1,6 +1,7 @@
 #!/bin/bash
 # check_all.sh [quick|full]: build everything, run the checks side by side, one line each. Logs: build/run/all/NAME.log (the run before: all.prev). Exit code 0 = all passed.
 cd "$(dirname "$0")"; T=${1:-quick}; L=build/check_all.lock; mkdir $L 2>/dev/null || { echo "check_all is already running (pid $(cat $L/pid)); if not, delete $L"; exit 2; }; echo $$ > $L/pid; trap 'rm -rf $L' EXIT; export IN_ALL=1
+PY=${PY:-../class09-psp/.venv/bin/python}; [ -x "$PY" ] || PY=python3
 A=build/run/all; rm -rf $A.prev; [ -d $A ] && mv $A $A.prev; mkdir -p $A; t0=$(date +%s); BAD='FAILED|Traceback|differ: [1-9]|ERROR: Addr|runtime error|Assertion|error:'
 step() { local n=$1 ok=$2 b=$(date +%s) s=FAIL; shift 2; if "$@" > $A/$n.log 2>&1 && grep -qE "$ok" $A/$n.log && ! grep -qE "$BAD" $A/$n.log; then s=PASS; fi; printf '%s %-12s %4d s  %s\n' $s $n $(($(date +%s)-b)) "$(grep -E "$ok|$BAD" $A/$n.log | tail -1 | cut -c1-120)" | tee $A/$n.res; [ $s = PASS ]; }
 replay() { build/hm data/pack --fast --replay data/replays/metro.hmr; }
@@ -8,7 +9,7 @@ bench() { REPLAY=data/replays/metro.hmr ./run_ppsspp.sh HMBENCH 60; }; small() {
 step build 'built build/hm' ./build_mac.sh || exit 1
 step psp 'EBOOT.PBP' ./build_psp.sh & P=$!
 step rooms '159 rooms, 0 failed' ./check_rooms.sh &
-step data 'data right' ../class09-psp/.venv/bin/python tests/data.py &
+step data 'data right' "$PY" tests/data.py &
 step lifts '4 lifts, 0 failed' python3 tests/lifts.py &
 step metro ' 0 of [0-9]* checksums differ' replay &
 step translation ', 0 differ' ./check_translation.sh data/gmx $([ $T = full ] && echo 8 || echo 2) & R=$!

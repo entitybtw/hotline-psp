@@ -49,8 +49,10 @@ if run "Checking the copy in this folder" here; then :; else say "  It is missin
 say "3. Converting and building"
 rsync -a --delete "$HERE/runtime" "$HERE/tools" "$HERE/tests" "$B/" --exclude __pycache__ --exclude gm7 && rsync -a "$HERE"/{build_mac,build_psp,one}.sh "$B/" && mkdir -p "$B/data/replays" && rsync -a "$HERE/data/replays/metro.hmr" "$B/data/replays/" && ln -sfn "$S" "$B/data/gmx" || die "The port's code could not be copied."
 cd "$B" || exit 1; export SDL_AUDIODRIVER=dummy JOBS="${JOBS:-$(sysctl -n hw.perflevel0.logicalcpu 2> /dev/null || sysctl -n hw.ncpu)}"
+mkdir -p data/lang; if [ -f "$HERE/data/lang/loc.bin" ]; then rsync -a "$HERE/data/lang/" data/lang/; elif "$PY" tools/extract_languages.py data/lang >>"$L" 2>&1; then say "  Languages extracted from the game files"; else say "  Languages: HotlineMiami_GL.wad not found (English only; set HOTLINE_WAD to extract)"; fi
 key() { { echo $SHA; cat "$@"; } | shasum -a 256 | cut -c1-16; }; fresh() { [ "$(cat "$B/data/.$1" 2> /dev/null)" = "$2" ]; }; mark() { echo "$2" > "$B/data/.$1"; }      # done before with the same tools and source?
-KA=$(key tools/{project,gml,psp_art,export_pack,export_psp}.py tools/art_hints.txt); KS=$(key tools/{sounds,project,gml}.py); KM=$(key tools/music.py)
+LK=""; [ -f data/lang/loc.bin ] && LK="data/lang/loc.bin data/lang/fonts.json"
+KA=$(key tools/{project,gml,psp_art,export_pack,export_psp,extract_languages}.py tools/art_hints.txt $LK); KS=$(key tools/{sounds,project,gml}.py); KM=$(key tools/music.py)
 music() { rm -rf data/music; "$PY" tools/music.py data/gmx/datafiles data/music && [ "$(wc -l < data/music/songs.txt)" -eq 22 ] && mark music $KM; }
 sounds() { rm -f data/psp/sound.{bin,z}; "$PY" tools/sounds.py data/gmx data/psp/sound.z && mark sound $KS; }
 art() { rm -rf data/pack; "$PY" tools/export_pack.py data/gmx data/pack && rm -f data/psp/{meta,rooms,tex}.z && "$PY" tools/export_psp.py data/pack data/psp && mark art $KA; }
@@ -62,7 +64,7 @@ F=0; for p in ${P[@]+"${P[@]}"}; do wait $p || F=1; done; cat "$W"/bin/o.* 2> /d
 run "Translating the game's code, test version" ./build_mac.sh data/gmx || die "The test version could not be built."
 same() { local r; r=$(build/hm data/pack --fast --replay data/replays/metro.hmr | tail -1); echo "$r"; [[ "$r" == *" 0 of "*" checksums differ"* ]]; }
 run "Test: replaying chapters 1 and 2" same || die "The game does not behave like the tested port."
-icon() { mkdir -p build/icon && printf '260 shot title\n261 end\n' > build/icon/s.txt && build/hm data/pack --fast --out build/icon --script build/icon/s.txt && "$PY" tools/psp_icons.py build/icon/title.ppm data/psp; }
+icon() { "$PY" tools/psp_icons.py data/psp; }
 run "Menu icon" icon || die "The menu icon could not be made."
 run "PSP version" ./build_psp.sh || die "The PSP version could not be built."
 O="$W/PSP/GAME/HOTLINE"; mkdir -p "$O" && rsync -a --delete build/psp/HOTLINE/ "$O/" && rsync -a --delete build/psp/HMPACKED/ "$W/PSP/GAME/HMPACKED/" && [ -s "$O/EBOOT.PBP" ] && [ "$(ls "$O/data/music"/*.mp3 | wc -l)" -eq 22 ] && ls "$O"/data/{meta,rooms,tex,sound}.z >> "$L" || die "The finished folder is not complete."

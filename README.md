@@ -9,6 +9,8 @@ Not an emulator, not a stream: the original game code, translated to C++, on a n
 
 `333 MHz CPU` · `64 MB memory` · `480 × 272 screen` · `60 steps a second`
 
+> **Main branch (all changes):** this fork's `main` is upstream `v1.3` (`12466cd`) plus one commit containing all fork changes. This README documents that all-changes `main` build only and is not included in pull requests.
+
 [Screenshots](#screenshots) · [How it was built](#how-it-was-built) · [Making it fast](#making-it-fast) · [Is it faithful?](#is-it-faithful) · [Play](#play)
 
 <img src="docs/gameplay.gif" width="720" alt="Gameplay: a floor cleared in nine seconds, ending in a combo">
@@ -20,10 +22,46 @@ Not an emulator, not a stream: the original game code, translated to C++, on a n
 ## What works
 
 - **All 20 chapters**, with masks, weapons, combos, grades, bosses, the biker's story and the puzzle ending
-- **Music and sound**: 22 songs and all effects
-- **Made for the PSP's buttons**: three layouts, lock-on, optional aim assist, and PSP button prompts throughout the game
+- **Original intro and title**: full Devolver/Dennaton splash and the original animated title screen with the `ГОРЯЧАЯ ЛИНИЯ` / `МАЙАМИ` / `HOTLINE MIAMI` logo; no startup `Loading...` screen
+- **Music and sound**: 22 songs and all effects; music continues across the Options, Volume, Controls and Language pages and fades only when Start Game is chosen
+- **Made for the PSP's buttons**: two built-in layouts — **Modern** (PSP demo preset, with **analog stick** walking and **D-pad** aiming) and **D-Pad** (the same bindings with **D-pad** walking and **analog stick** aiming) — plus saved custom presets, an in-game binding editor, PSP system-keyboard renaming, lock-on, optional aim assist, PSP button prompts throughout the game, and custom bindings in a text file
+- **Nine languages**: English, French, Portuguese (Brazil), Spanish, Russian, German, Polish, Italian and Japanese, with the game's own text and glyphs. Switch them in **Options → Language** with Left / Right or **L / R**; the choice is kept with your progress
+- **PSP EBOOT**: ICON0/PIC0/PIC1 menu art from the owner's PSP demo assets (no startup movie or menu sound), and the built game in `build/psp/HOTLINE/`
 - **Saves and sleep mode**: put the PSP to sleep in the middle of a level, and the game pauses when it wakes
+- **Pause menu everywhere**: Start opens an animated pause menu in every room, including the bonus and community rooms; its background is a full 480x270 frame, and resuming continues from the same spot without resetting the camera in cutscenes or house/hub rooms
 - **Small**: 113 MB in total, nearly all of it music. The program and all other data take about 10 MB
+
+## Controls and languages
+
+From the title menu, **Options** opens **Controls**, **Volume** and **Language**. On the **Controls** page, Left / Right cycle presets, Cross toggles aim assist, Square opens the in-game binding editor, Triangle copies the current bindings into a new custom preset and opens the PSP system keyboard to name it, R renames the current custom preset through the system keyboard, Select deletes the selected custom preset (press it twice to confirm), and Circle goes back. On the **Language** page, Left / Right or L / R switch the language, and Circle or Cross returns to Options. In the editor, Up / Down pick an action, Left / Right pick a button, Cross toggles that button on the action, Square clears the action, Triangle creates a new custom preset and opens the keyboard, R renames the current custom preset, Select resets the preset to its base layout defaults, and Circle returns. Custom presets, their names and edited bindings are kept with your progress.
+
+- **Presets**:
+  - **Modern** (the default on a new PSP, the main preset of the PSP demo, with walking moved to the analog stick): the **analog stick** walks in any direction and the **D-pad** aims; **R** attacks; **L** picks up and throws; **Cross** executes and interacts; **Circle** skips dialogue; **Square** holds the aim while moving (and looks ahead while standing); **Triangle** locks onto the nearest enemy; **Start** opens the pause menu. Aim assist can be switched on or off on the Controls page.
+  - **D-Pad**: the same Modern bindings, with the **D-pad** walking in any direction and the **analog stick** aiming, for players who prefer the D-pad or have a drifting stick.
+
+- **`controls.txt`** (or **`controls.ini`**) next to `EBOOT.PBP` remaps buttons, one setting per line; `#` starts a note. Several buttons can share an action with `+` or `,`. Example for lock-on on Triangle in any layout:
+
+  ```
+  layout dpad
+  lock triangle
+  # lock up+triangle
+  # fire r
+  # pick l
+  # finish down
+  # aim_up triangle
+  # aim_down cross
+  # aim_left square
+  # aim_right circle
+  ```
+
+  Actions: `lock`, `fire` (`attack`, `shoot`), `pick` (`throw`, `grab`, `use`), `finish` (`execute`), `look`, `skip`, `aim_up`, `aim_down`, `aim_left`, `aim_right`. Buttons: `up`, `down`, `left`, `right`, `l`, `r`, `triangle`, `circle`, `cross` (`x`), `square`, `select`, `start`, `none`. The numeric tuning settings of `runtime/controls.h` (`assist`, `nub`, `wait`, `snap`, `keep`, `finish`, `hold`, `lock`, `full`, `swap`, `dead`, `rest`) work too, and `language` accepts a code or name (`ru`, `russian`, …).
+- **Languages** come from the files of the copy of Hotline Miami you own:
+
+  ```
+  python3 tools/extract_languages.py "/path/to/hotline_miami" data/lang
+  ```
+
+  (a folder or `HotlineMiami_GL.wad`; `HOTLINE_WAD` works too). The build scripts look in the usual Steam folders and run this automatically the first time. Only the extracted `data/lang/` folder is generated locally and it is not committed. Text uses the original `_INT`/`_JP` font atlases; missing Italian lines fall back to English. With no extracted files the game still runs in English.
 
 ## Screenshots
 
@@ -88,16 +126,18 @@ That is checked by machine. `./check_all.sh full` runs 22 checks in about seven 
 
 | Console | State |
 |---|---|
-| **PSP-3000** | Earlier builds ran on the real console from the menu into chapter 2, smoothly but for a few dropped pictures. The newest version, and waking from sleep, have only been tested in the emulator so far |
+| **PSP-3000** | Runs the full intro, main menu and tutorial on real hardware (verified over PSPLink with a Russian save); the non-English language-table crash was fixed. The latest Modern analog-stick walking/D-pad aiming, pause-menu animation/full-resolution background/resume-camera and formatting passes are verified on Mac and in PPSSPP; sleep/wake is emulator-tested |
 | **PSP-1000** | Half the memory. Built in and passes the tests in the emulator, not yet tried on a real one |
 
-Left out: Steam features, leaderboards, and the project's bonus and community rooms.
+Left out: Steam features and leaderboards.
 
 ## Play
 
-1. Download the zip from the latest [release](../../releases/latest).
-2. Copy its `PSP` folder onto the memory card. Your saves stay.
+1. Build the game (`./build_mac.sh && ./build_psp.sh`) or use the local main build in `build/psp/HOTLINE/` (`EBOOT.PBP` and `data/`).
+2. Copy the `HOTLINE` folder into `PSP/GAME` on the memory card. Your saves stay.
 3. Start Hotline Miami under Game > Memory Stick. The PSP needs custom firmware.
+
+Optional: put a `controls.txt` or `controls.ini` next to `EBOOT.PBP` to remap buttons or pick a language at start (see [Controls and languages](#controls-and-languages)).
 
 To build it yourself, see [docs/BUILDING.md](docs/BUILDING.md). The whole story with every measurement is in [RESULTS.md](RESULTS.md), the plan in [PLAN.md](PLAN.md).
 

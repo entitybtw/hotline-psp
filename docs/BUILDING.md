@@ -24,8 +24,15 @@ If it stops, the last line says why, and `~/HotlineMiamiPSP/log.txt` has the det
 | What | Where |
 |---|---|
 | Game source, pictures, music | `data/gmx`, from Pi0h1/HotlineMiami.gmx, commit d7dc510. If the folder is missing or changed, the builder downloads it from there |
+| Languages and their fonts | `HotlineMiami_GL.wad` from your own copy of the game, read by `tools/extract_languages.py` into `data/lang/` (`HOTLINE_WAD=folder-or-wad` to point at it; without it the port is English only) |
 | PSP tools | pspdev, release v20261203. If that download is gone, the builder takes the copy in our release `toolchain` (needs `gh`, logged in) |
 | Python packages, ffmpeg | downloaded if missing |
+
+Language text comes from `GL/hotline_localization.bin` and the extended glyphs from the `_INT`/`_JP` fonts in the same WAD; the extracted `data/lang/` folder is ignored by git. To refresh it by hand:
+
+    python3 tools/extract_languages.py "/path/to/hotline_miami" data/lang
+
+`data/pack/lang.bin` and `data/psp/lang.z` hold the table and the font map. Button layouts and custom bindings are in `runtime/controls.h`, `runtime/layout.cpp` and `runtime/psp_main.cpp` (`controls.txt`/`controls.ini` next to the EBOOT).
 
 ## Make a new release
 
@@ -41,5 +48,6 @@ It builds the game, packs the zip and publishes it. It refuses if the repository
 |---|---|
 | The engine | `runtime/` |
 | Translator and converters | `tools/`; our changes to the game's code are in `tools/project.py` |
-| Tests | `./check_all.sh` (quick) and `./check_all.sh full`. They need PPSSPP in Applications |
+| Tests | `./check_all.sh` (quick) and `./check_all.sh full`. They use `PPSSPPHeadless` when installed (no window, no sound), otherwise PPSSPP in Applications |
 | Plan, history and measurements | [PLAN.md](../PLAN.md), [RESULTS.md](../RESULTS.md), [PSP1000.md](../PSP1000.md) |
+| Code style | `clang-format -i runtime/*.cpp runtime/*.h tests/*.cpp tests/*.h tools/pspmodel/mx.cpp` (`.clang-format`), and `black` for Python (`pyproject.toml`) |
