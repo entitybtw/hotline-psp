@@ -56,7 +56,12 @@ def _plain(t):
 CHANGES[('script','scrGetMessageFrench')]=lambda t:once('"your WASD-keys and MOUSE."',_STICK)(_TALK(_plain(t)))
 _U=lambda k,s:'string_upper(prompt("%s"))+"%s"'%(k,s)
 CHANGES[('script','scrScoreDrawStory')]=swap(('global.restartkey + " TO RESTART!"','"%s TO RESTART!"'%B.CROSS),('"[SHIFT] TO AIM"',_U('look',' TO LOOK')),('"[RIGHT MOUSE] TO TAKE WEAPON"',_U('pick',' TO TAKE WEAPON')),('"[RIGHT MOUSE] TO THROW WEAPON"',_U('pick',' TO THROW WEAPON')),('"[SPACE] FOR GROUND KILLS"',_U('finish',' FOR GROUND KILLS')))
-CHANGES[('script','scrStoryDrawAmmo')]=once('global.restartkey+" TO RESTART!"','"%s TO RESTART!"'%B.CROSS)
+def _story_ammo(t):
+    t=once('global.restartkey+" TO RESTART!"','"%s TO RESTART!"'%B.CROSS)(t)
+    a='if showammo=1 {\n\n\ndraw_set_valign(fa_top)'
+    assert a in t
+    return t.replace(a,'if showammo=1 {\ndraw_set_color(c_black)\ndraw_rectangle(0,view_hview[0]-45,8+string_width(ammostring)+8,view_hview[0]-23,0)\ndraw_set_valign(fa_top)',1)
+CHANGES[('script','scrStoryDrawAmmo')]=_story_ammo
 CHANGES[('script','scrScoreDraw')]=swap(('"ENTER TO','"%s TO'%B.CROSS),('"R TO','"%s TO'%B.CROSS))
 CHANGES[('objEffectorHouse',(8,'0'))]=once('"R TO RESTART!"','"%s TO RESTART!"'%B.CROSS)
 # title menu: Start, Continue, Controls, Volume, Exit. No Options page or leaderboards; the volume is kept when its page is left
@@ -87,6 +92,42 @@ CHANGES[('objShowControls',(9,'68'))]=lambda t:_KEYS+'layout_set(layout_now()+2,
 CHANGES[('objShowControls',(9,'65'))]=lambda t:_KEYS+'layout_set(layout_now()+1,layout_assist())'
 CHANGES[('objShowControls',(9,'13'))]=lambda t:_KEYS+'layout_set(layout_now(),1-layout_assist())'
 CHANGES[('objShowControls',(9,'1'))]=lambda t:'exit'             # no key setup on the PSP
+def _then(key, fn):
+    prev = CHANGES.get(key, lambda t: t); CHANGES[key] = lambda t: fn(prev(t))
+# HUD hints, score and ammo: keep the original movement and tilt, with every glyph upright on the pixel grid
+def _crisp_hud(t):
+    for a, b in (
+        ('draw_text_transformed(view_wview[0] - 18 - string_width(scorestring) * 0.5 + lengthdir_x(1, dir), 20 + lengthdir_y(1, dir), scorestring, 1, 1, lengthdir_x(2, dir * 1.34))',
+         'draw_text_pixel(view_wview[0] - 18 - string_width(scorestring) * 0.5 + lengthdir_x(1, dir), 20 + lengthdir_y(1, dir), scorestring, lengthdir_x(2, dir * 1.34))'),
+        ('draw_text_transformed(view_wview[0] - 18 - string_width(scorestring) * 0.5 + lengthdir_x(1, dir - 180), 20 + lengthdir_y(1, dir - 180), scorestring, 1, 1, lengthdir_x(2, dir * 1.34 - 10))',
+         'draw_text_pixel(view_wview[0] - 18 - string_width(scorestring) * 0.5 + lengthdir_x(1, dir - 180), 20 + lengthdir_y(1, dir - 180), scorestring, lengthdir_x(2, dir * 1.34 - 10))'),
+        ('draw_text_transformed(18 + string_width(ammostring) * 0.5 + lengthdir_x(1, dir), view_hview[0] - ammoy + lengthdir_y(1, dir), ammostring, 1, 1, lengthdir_x(2, dir * 1.34))',
+         'draw_text_pixel(18 + string_width(ammostring) * 0.5 + lengthdir_x(1, dir), view_hview[0] - ammoy + lengthdir_y(1, dir), ammostring, lengthdir_x(2, dir * 1.34))'),
+        ('draw_text_transformed(18 + string_width(ammostring) * 0.5 + lengthdir_x(1, dir - 180), view_hview[0] - ammoy + lengthdir_y(1, dir - 180), ammostring, 1, 1, lengthdir_x(2, dir * 1.34 - 10))',
+         'draw_text_pixel(18 + string_width(ammostring) * 0.5 + lengthdir_x(1, dir - 180), view_hview[0] - ammoy + lengthdir_y(1, dir - 180), ammostring, lengthdir_x(2, dir * 1.34 - 10))'),
+    ):
+        t = t.replace(a, b)
+    return t
+_then(('script','scrScoreDraw'), _crisp_hud)
+_then(('script','scrScoreDrawStory'), lambda t:_crisp_hud(t.replace('string_width(finishstring) * 0.375', 'string_width(finishstring) * 0.5')).replace(
+    'if finish = 1 draw_text_transformed(view_wview[0] / 2 + lengthdir_x(0.5, dir), view_hview[0] - 11 + lengthdir_x(0.5, dir), finishstring, 0.75, 0.75, lengthdir_x(2, dir * 1.34 + 90))',
+    'if finish = 1 draw_text_pixel(view_wview[0] / 2 + lengthdir_x(0.5, dir), view_hview[0] - 11 + lengthdir_x(0.5, dir), finishstring, lengthdir_x(2, dir * 1.34 + 90))').replace(
+    'if finish = 1 draw_text_transformed(view_wview[0] / 2 + lengthdir_x(0.5, dir - 180), view_hview[0] - 11 + lengthdir_x(0.5, dir - 180), finishstring, 0.75, 0.75, lengthdir_x(2, dir * 1.34 + 100))',
+    'if finish = 1 draw_text_pixel(view_wview[0] / 2 + lengthdir_x(0.5, dir - 180), view_hview[0] - 11 + lengthdir_x(0.5, dir - 180), finishstring, lengthdir_x(2, dir * 1.34 + 100))'))
+def _crisp_house(t):
+    for a, b in (
+        ('if ammoy>-32 draw_text_transformed(18+string_width(ammostring)*0.5+lengthdir_x(1,dir),view_hview[0]-ammoy+lengthdir_y(1,dir),ammostring,1,1,lengthdir_x(2,dir))',
+         'if ammoy>-32 draw_text_pixel(18+string_width(ammostring)*0.5+lengthdir_x(1,dir),view_hview[0]-ammoy+lengthdir_y(1,dir),ammostring,lengthdir_x(2,dir))'),
+        ('if ammoy>-32 draw_text_transformed(18+string_width(ammostring)*0.5+lengthdir_x(1,dir-180),view_hview[0]-ammoy+lengthdir_y(1,dir-180),ammostring,1,1,lengthdir_x(2,dir-10))',
+         'if ammoy>-32 draw_text_pixel(18+string_width(ammostring)*0.5+lengthdir_x(1,dir-180),view_hview[0]-ammoy+lengthdir_y(1,dir-180),ammostring,lengthdir_x(2,dir-10))'),
+        ('draw_text_transformed(18+string_width(ammostring)*0.5+lengthdir_x(1,dir),view_hview[0]-ammoy+lengthdir_y(1,dir),ammostring,1,1,lengthdir_x(2,dir*1.34))',
+         'draw_text_pixel(18+string_width(ammostring)*0.5+lengthdir_x(1,dir),view_hview[0]-ammoy+lengthdir_y(1,dir),ammostring,lengthdir_x(2,dir*1.34))'),
+        ('draw_text_transformed(18+string_width(ammostring)*0.5+lengthdir_x(1,dir-180),view_hview[0]-ammoy+lengthdir_y(1,dir-180),ammostring,1,1,lengthdir_x(2,dir*1.34-10))',
+         'draw_text_pixel(18+string_width(ammostring)*0.5+lengthdir_x(1,dir-180),view_hview[0]-ammoy+lengthdir_y(1,dir-180),ammostring,lengthdir_x(2,dir*1.34-10))'),
+    ):
+        t = t.replace(a, b)
+    return t
+_then(('objEffectorHouse',(8,'0')), _crisp_house)
 # music fades: this version of the source adds a hundredth of the asked volume instead of multiplying (the line for its older sound library, still there as a comment, multiplies)
 CHANGES[('script','sxeasy_setVolume')]=once('audio_sound_gain(global.currentsong,(argument0/100)+global.mvol,0)','audio_sound_gain(global.currentsong,argument0*global.mvol,0)')
 # with fades that work, a Restart from the pause menu kept the pause's half volume for the whole floor: the menu goes in the middle of a step, before it could turn the music up again

@@ -2,6 +2,7 @@
 // gfx_soft.cpp (Mac, reference picture) or gfx_ge.cpp (PSP graphics chip) fills them in.
 #include "gfx.h"
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 extern "C" float rt_sind(float, int);
 void eventAll(int type, int sub, bool visibleOnly); bool gridBlocked(float, int, int, float&, float&, float&, float&); int gridW(float), gridH(float);
@@ -127,7 +128,23 @@ static void text(float x, float y, const Str& s, const float* col, float al, flo
     }
   }
 }
+// Pixel fonts on the HUD: the line tilts and moves as asked, but every glyph stays upright on the pixel grid
+static void pixelText(float x, float y, const Str& s, const float* col, float al, float ang) {
+  if (tgt == screen && !inFrame && !taking) return;
+  Font* f = fnt(); auto l = lines(s); float top = valign == 1 ? -(float)(f->height * (int)l.size() / 2) : valign == 2 ? -(float)(f->height * (int)l.size()) : 0; Tex t = bePicture(f->img.pix, f->img.w, f->img.h);
+  float c = 1, sn = 0; if (ang != 0) { c = rt_sind(ang, 1); sn = rt_sind(ang, 0); }
+  for (size_t i = 0; i < l.size(); i++) {
+    int w = width(f, l[i]); float org = halign == 1 ? -(float)(w / 2) : halign == 2 ? -(float)w : 0, px = org, py = top + (float)i * f->height;
+    for (unsigned char ch : l[i]) if (Glyph* g = f->map[ch]) {
+      float a = w ? (px - org) / w : 0, b = w ? a + (float)g->shift / w : 1, c4[4] = {merge_color(col[0], col[1], a), merge_color(col[0], col[1], b), merge_color(col[3], col[2], b), merge_color(col[3], col[2], a)};
+      float lx = px + g->offset, ly = py, rx = c * lx + sn * ly, ry = -sn * lx + c * ly;
+      if (g->w && g->h) picture(t, (float)g->x, (float)g->y, (float)g->w, (float)g->h, std::floor(x + rx + .5f), std::floor(y + ry + .5f), 0, 0, 1, 1, 0, c4, al);
+      px += g->shift;
+    }
+  }
+}
 float draw_text(float x, float y, const Str& s) { float c[4] = {colour_, colour_, colour_, colour_}; text(x, y, s, c, alpha_, 1, 1, 0); return 0; }
+float draw_text_pixel(float x, float y, const Str& s, float a) { float c[4] = {colour_, colour_, colour_, colour_}; pixelText(x, y, s, c, alpha_, a); return 0; }
 float draw_text_transformed(float x, float y, const Str& s, float xs, float ys, float a) { float c[4] = {colour_, colour_, colour_, colour_}; text(x, y, s, c, alpha_, xs, ys, a); return 0; }
 float draw_text_color(float x, float y, const Str& s, float a, float b, float c, float d, float al) { float k[4] = {a, b, c, d}; text(x, y, s, k, al, 1, 1, 0); return 0; }
 float draw_text_colour(float x, float y, const Str& s, float a, float b, float c, float d, float al) { return draw_text_color(x, y, s, a, b, c, d, al); }
