@@ -7,7 +7,7 @@ F d3d_set_fog FFFF|F d3d_set_projection_ortho FFFFF|F display_get_height -|F dis
 F draw_circle FFFF|F draw_circle_color FFFFFF|F draw_clear F|F draw_clear_alpha FF|F draw_line_color FFFFFF|F draw_line_width FFFFF|F draw_line_width_color FFFFFFF|F draw_primitive_begin_texture FF|F draw_primitive_end -
 F draw_rectangle FFFFF|F draw_rectangle_color FFFFFFFFF|F draw_self @-|F draw_set_alpha F|F draw_set_blend_mode F|F draw_set_color F|F draw_set_colour F|F draw_set_font F|F draw_set_halign F|F draw_set_valign F
 F draw_sprite @FFFF|F draw_sprite_ext @FFFFFFFFF|F draw_sprite_general @FFFFFFFFFFFFFFFF|F draw_sprite_tiled @FFFF|F draw_sprite_tiled_ext @FFFFFFFF|F draw_surface FFF|F draw_surface_ext FFFFFFFF|F draw_surface_part_ext FFFFFFFFFFF|F draw_surface_stretched FFFFF
-F draw_text FFA|F draw_text_color FFAFFFFF|F draw_text_colour FFAFFFFF|F draw_text_transformed FFAFFF|F draw_triangle_color FFFFFFFFFF|F draw_vertex_texture FFFF
+F draw_text FFA|F draw_text_color FFAFFFFF|F draw_text_colour FFAFFFFF|F draw_text_transformed FFAFFF|F draw_text_pixel FFAF|F draw_triangle_color FFFFFFFFFF|F draw_vertex_texture FFFF
 F ds_list_add FV|F ds_list_clear F|F ds_list_create -|F ds_list_delete FF|F ds_list_destroy F|V ds_list_find_value FF|F ds_list_shuffle F|F ds_list_size F|F ds_list_sort FF
 F event_perform @FF|F external_call *|F external_free F|F file_delete S|F file_exists S|F file_text_close F|F file_text_eof F|F file_text_open_read S|F file_text_open_write S|F file_text_read_real F|S file_text_read_string F|F file_text_readln F|F file_text_write_string FA|F file_text_writeln F
 F game_end -|F game_load S|F game_restart -|F game_save S|F instance_activate_all -|F instance_create FFF|F instance_deactivate_all @F|F instance_deactivate_object @F|F instance_destroy @-|F instance_exists F|F instance_find FF|F instance_nearest @FFF|F instance_number F
@@ -19,7 +19,9 @@ F surface_create FF|F surface_exists F|F surface_free F|F surface_get_height F|F
 F tile_delete F|F tile_exists F|F tile_layer_find FFF|F tile_layer_hide F|F tile_layer_show F
 # ours: a line of collision checks that changes nothing in between (scrLook) asks the map once
 F sweep_begin @FFFF|F sweep_end -
-# ours: the button layouts (runtime/layout.cpp)
-S prompt S|F layout_now -|F layout_set FF|F layout_assist -
+# ours: the button layouts (runtime/layout.cpp) and languages (runtime/lang.cpp)
+S prompt S|F layout_now -|F layout_set FF|F layout_assist -|F layout_step F|F layout_is_custom -
+F lang_now -|F lang_count -|F lang_set F|S lang_name F
+S bind_button_name F|S bind_label F|F bind_has FF|F bind_toggle FF|F bind_clear F|F bind_reset -|F bind_newpreset -|F bind_deletepreset -|F bind_rename -|F bind_setname S
 # ours: the credits' light (runtime/gfx.h)
 F glow_start F|F glow_step -|F glow_spot @F|F glow_draw FF
