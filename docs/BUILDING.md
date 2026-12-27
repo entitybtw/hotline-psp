@@ -43,3 +43,4 @@ It builds the game, packs the zip and publishes it. It refuses if the repository
 | Translator and converters | `tools/`; our changes to the game's code are in `tools/project.py` |
 | Tests | `./check_all.sh` (quick) and `./check_all.sh full`. They need PPSSPP in Applications |
 | Plan, history and measurements | [PLAN.md](../PLAN.md), [RESULTS.md](../RESULTS.md), [PSP1000.md](../PSP1000.md) |
+| Code style | `clang-format -i runtime/*.cpp runtime/*.h tests/*.cpp tests/*.h tools/pspmodel/mx.cpp` (`.clang-format`), and `black` for Python (`pyproject.toml`) |
