@@ -115,8 +115,30 @@ CHANGES[('script','scrHearPlayer')]=lambda t:swap(('while collision_line(objPlay
 # Restart in a shop or home goes back to the title of the chapter just finished, and with it all variables: its score and everything it unlocked were forgotten, then saved over. "newer": progress was saved since that title; "again": Restart went back past it, so what was saved counts
 CHANGES[('script','scrSaveUnlocked')]=lambda t:'if file_exists("puzzled") global.puzzledone=1\n'+t+'\nfile_text_close(file_text_open_write("newer")) file_delete("again")\n'
 for _o in ('objLevelTitle','objMCLevelTitle','objHospitalTitle'):CHANGES[(_o,(8,'0'))]=once('{room_goto(global.level) game_save("restart.dat")}','{if file_exists("again") scrLoadUnlocked() file_delete("again") file_delete("newer") file_delete("listsong") room_goto(global.level) game_save("restart.dat")}')
-# the chapter list opens on the newest chapter with the map of the first one: the picture was only chosen when moving (a flaw of the original)
-CHANGES[('objLevelSelect',(0,'0'))]=lambda t:t+'\nsprite_index=level[select]\n'
+# the chapter list opens on the newest unlocked chapter with the map of the first one: the picture was only chosen when moving (a flaw of the original)
+# and every locked chapter is marked LOCKED, not only the one the list opens on
+def _level_select(t):
+    a='''i = 0;
+repeat (20) {
+    if (global.levels[i] == 0) {
+        if (select == 0 && global.levels[1] == 1) {
+            select = i-1;
+            title[i] = "LOCKED";
+        }
+    } i += 1;
+}'''
+    b='''i = 0;
+repeat (20) {
+    if (global.levels[i] == 0) {
+        if (select == 0 && global.levels[1] == 1) {
+            select = i-1;
+        }
+        title[i] = "LOCKED";
+    } i += 1;
+}'''
+    assert a in t
+    return t.replace(a,b,1)+'\nsprite_index=level[select]\n'
+CHANGES[('objLevelSelect',(0,'0'))]=_level_select
 # the letter puzzle solved during a chapter and then a death on that floor: the way back to the floor's start forgot it, and with it the other ending. "puzzled" outlives that
 _DONE='if file_exists("puzzled") global.puzzledone=1\n'
 CHANGES[('objPuzzle',(0,'0'))]=lambda t:_DONE+t
