@@ -435,6 +435,25 @@ def _then(key, fn):
     CHANGES[key] = lambda t: fn(prev(t))
 
 
+# global lists are created once and reused: GameMaker's ds_list objects are not freed when a global variable is overwritten
+_LIST_INIT = """if global.listsready = 0 {
+    global.listsready = 1
+    global.bonuslist = ds_list_create()
+    global.roomlist = ds_list_create()
+    global.showlist = ds_list_create()
+}"""
+_then(("objTitle", (0, "0")), once("global.bonuslist=ds_list_create()", _LIST_INIT + "\nds_list_clear(global.bonuslist)"))
+_then(
+    ("objTitleUpdated", (0, "0")),
+    once("global.bonuslist= ds_list_create();", _LIST_INIT + "\nds_list_clear(global.bonuslist)"),
+)
+for _script, _var, _line in (
+    ("scrResetStory", "global.roomlist", "global.roomlist=ds_list_create()"),
+    ("scrCreateBonusList", "global.bonuslist", "global.bonuslist=ds_list_create()"),
+    ("scrCompileBonusList", "global.showlist", "global.showlist=ds_list_create()"),
+):
+    _then(("script", _script), once(_line, _LIST_INIT + "\nds_list_clear(%s)" % _var))
+CHANGES[("objSurfaceManager", (1, "0"))] = lambda t: t.rstrip() + "\nds_list_destroy(surflist)\n"
 # the title always plays the menu track (also on the very first launch) at the saved volume; coming back from a tab keeps it running
 _then(
     ("objTitleUpdated", (0, "0")),
@@ -1182,7 +1201,8 @@ CHANGES[("script", "scrMainMenuSelections")] = (
 )(CHANGES[("script", "scrMainMenuSelections")])
 # objPause replaces itself with objPauseUpdated at once, so pausing threw the floor's blood and bodies away
 CHANGES[("objSurfaceManager", (7, "4"))] = once(
-    "if instance_exists(objPause) exit", "if instance_exists(objPause) or instance_exists(objPauseUpdated) exit"
+    "if instance_exists(objPause) exit",
+    "if instance_exists(objPause) or instance_exists(objPauseUpdated) exit\nds_list_clear(surflist)",
 )
 # bonus and community rooms use objEffectorInstant: its escape key restarted the floor instead of opening the pause menu
 CHANGES[("objEffectorInstant", (9, "27"))] = lambda t: once(
