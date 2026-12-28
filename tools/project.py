@@ -43,8 +43,13 @@ _TALK=line(('Press the left mouse button','Press '+P('attack')),('To do this you
     ('Just press the right mouse','Just '+P('pickdo')+','),('button, can you handle that?','can you handle that?'),('Use the shift button to look ',P('lookdo')+' to look'),('You can press the scroll','You can '+P('lockdo')),('wheel to lock on to enemies.','to lock on to enemies.'),
     ('Just make sure to place your','Just make sure to aim'),('crosshair over them first!','towards them first!'),('Right mouse button to grab!',P('pick')+' to grab!'),('Shift to look!',P('look')+' to look!'),('Left mouse button to shoot!',P('attack')+' to shoot!'),('Scroll wheel to lock on!',P('lock')+' to lock on!'),
     ('By pressing your right',P('pickby')),('mouse button.',B.L+'.'))
-_STICK='""+prompt("walkword")+". Aim with '+B.SQUARE+B.TRIANGLE+B.CIRCLE+B.CROSS+'."'
-CHANGES[('script','scrGetMessage')]=lambda t:once('"your "+upkey+leftkey+downkey+rightkey+"-keys and MOUSE."',_STICK)(_TALK(t))
+_STICK='""+prompt("aimname")+" "+prompt("aim")'
+_WALK_LINE='my_id.line1[1]=""+prompt("walkname")+" "+prompt("walk")'
+def _messages(t):
+    t=t.replace('my_id.line1[1]="This game is controlled with"',_WALK_LINE)
+    t=once('"your "+upkey+leftkey+downkey+rightkey+"-keys and MOUSE."',_STICK)(t)
+    return _TALK(t)
+CHANGES[('script','scrGetMessage')]=_messages
 # the accented letters of the French texts (Phil's mask) are lost in this source, and the font has none: the plain letter of the word meant; all the others were an e
 def _plain(t):
     import re
@@ -53,11 +58,14 @@ def _plain(t):
         assert a in t,a
         t=t.replace(a,b)
     t=re.sub('(?<=[" ])'+q+'(?= )','A',t);t=re.sub('(?<=[a-z])'+q+'|'+q+'(?=[a-z])','e',t);return t.replace(q,'E')
-CHANGES[('script','scrGetMessageFrench')]=lambda t:once('"your WASD-keys and MOUSE."',_STICK)(_TALK(_plain(t)))
+def _messages_french(t):
+    t=t.replace('my_id.line1[1]="This game is controlled with"',_WALK_LINE)
+    return once('"your WASD-keys and MOUSE."',_STICK)(_TALK(_plain(t)))
+CHANGES[('script','scrGetMessageFrench')]=_messages_french
 _U=lambda k,s:'string_upper(prompt("%s"))+"%s"'%(k,s)
 CHANGES[('script','scrScoreDrawStory')]=swap(('global.restartkey + " TO RESTART!"','"%s TO RESTART!"'%B.CROSS),('"[SHIFT] TO AIM"',_U('look',' TO LOOK')),('"[RIGHT MOUSE] TO TAKE WEAPON"',_U('pick',' TO TAKE WEAPON')),('"[RIGHT MOUSE] TO THROW WEAPON"',_U('pick',' TO THROW WEAPON')),('"[SPACE] FOR GROUND KILLS"',_U('finish',' FOR GROUND KILLS')))
 CHANGES[('script','scrStoryDrawAmmo')]=once('global.restartkey+" TO RESTART!"','"%s TO RESTART!"'%B.CROSS)
-CHANGES[('script','scrScoreDraw')]=swap(('"ENTER TO','"%s TO'%B.CROSS),('"R TO','"%s TO'%B.CROSS))
+CHANGES[('script','scrScoreDraw')]=lambda t:once('"R TO','"%s TO'%B.CROSS)(once('ammostring = "ENTER TO PROCEED!"','ammostring = prompt("proceed")')(t))
 CHANGES[('objEffectorHouse',(8,'0'))]=once('"R TO RESTART!"','"%s TO RESTART!"'%B.CROSS)
 # title menu: Start, Continue, Controls, Volume, Exit. No Options page or leaderboards; the volume is kept when its page is left
 CHANGES[('script','scrMainMenuSelections')]=every(('room = rmBandCredits','game_end()'),('select == 0 && level == 1','select == 2 && level == 0'),('if (select == 2 && level == 0) {\n    room = rmLeaderboards;\n}',''))

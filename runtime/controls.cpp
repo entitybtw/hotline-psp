@@ -49,10 +49,13 @@ static std::string cleanPresetName(const char* s) {
 }
 static Scheme baseScheme(int layout, bool assist) {
   Scheme s;
-  if (assist) s.assist = 24, s.nub = 14, s.wait = 4, s.snap = 60;
-  if (layout != CLASSIC) {
-    s.wait = 4; s.snap = 60; s.swap = layout == DPAD; s.keep = 24; s.finish = 56; s.hold = 14; s.lock = 1; s.full = 1; s.rest = 34;
-  }
+  if (layout == MODERN || layout == DPAD) {      // the PSP demo's main preset; D-pad is the same with D-pad and stick changed over: D-pad walks, stick aims
+    s.iso = 1; s.btnFire = P_R; s.btnPick = P_L; s.btnLock = P_TRIANGLE; s.btnFinish = P_CROSS; s.btnLook = P_SQUARE; s.btnSkip = P_CIRCLE;
+    s.aimL = s.aimR = s.aimU = s.aimD = 0;
+    s.wait = 0; s.snap = 0; s.keep = 0; s.finish = 0; s.hold = 0; s.lock = 1; s.full = 1; s.rest = 34;
+    if (layout == DPAD) s.swap = 1;
+    if (assist) s.assist = 24, s.nub = 14;
+  } else if (assist) s.assist = 24, s.nub = 14, s.wait = 4, s.snap = 60;
   return s;
 }
 static unsigned actionGet(const Scheme& s, int action) {
@@ -100,7 +103,7 @@ int layoutNext(int from, int dir) {
   int step = dir < 0 ? -1 : 1;
   for (int k = 1; k <= PRESET_TOTAL; k++) {
     int j = ((from + step * k) % PRESET_TOTAL + PRESET_TOTAL) % PRESET_TOTAL;
-    if (j < LAYOUTS || layoutCustom(j)) return j;
+    if (j != CLASSIC && (j < LAYOUTS || layoutCustom(j))) return j;
   }
   return from;
 }
@@ -132,7 +135,7 @@ void controlsLoad() {
     char kind[16]; int id = -1, a = -1;
     if (sscanf(line.c_str(), "%15s %d %d", kind, &id, &a) != 3) continue;
     if (!strcmp(kind, "custom")) {
-      if (id >= 0 && id < CUSTOM_MAX && a >= 0 && a < LAYOUTS) custom[id] = {true, a, ""};
+      if (id >= 0 && id < CUSTOM_MAX && a >= 0 && a < LAYOUTS) custom[id] = {true, a == CLASSIC ? MODERN : a, ""};
     } else if (!strcmp(kind, "bind")) {
       unsigned mask = 0;
       if (sscanf(line.c_str(), "bind %d %d %x", &id, &a, &mask) == 3 && id > CLASSIC && id < PRESET_TOTAL && a >= 0 && a < ACT_COUNT) {

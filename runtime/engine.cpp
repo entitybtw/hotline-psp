@@ -587,7 +587,48 @@ bool gameStep(const Input& in) {
     bool d = down_(held, k), w = down_(before, k); if (d && !w && k > 1) R.keyboard_lastkey = R.keyboard_key = (float)k;
     if (d) all(5, k); if (d && !w) all(9, k); if (!d && w) all(10, k);
   }
-  for (int b = 1; b <= 3; b++) { if (held.button[b] && !before.button[b]) all(6, 52 + b); if (held.button[b]) all(6, 49 + b); if (!in.button[b] && before.button[b]) all(6, 55 + b); }
+  for (int b = 1; b <= 3; b++) {
+    bool pressed = held.button[b] && !before.button[b], down = held.button[b], released = !in.button[b] && before.button[b];
+    if (pressed) {
+      if (b == 1 && in.attackOnly) {}
+      else if (b == 2 && in.pickOnly) {}
+      else all(6, 52 + b);
+    }
+    if (down) {
+      if (b == 1 && in.attackOnly) {
+        static bool built; static std::vector<int> attackObjs;
+        if (!built) { built = true; for (auto* n : {"objPlayerMouse", "objPlayerPig", "objPlayerBiker", "objPlayerBikerHouse", "objPlayerShieldMouse"}) for (int o = 0; o < NOBJECTS; o++) if (!strcmp(OBJECTS[o].name, n)) { attackObjs.push_back(o); break; } }
+        for (int o : attackObjs) each(o, [&](Instance* i) { if (usable(i)) rt_event(i, i, 6, 50); });
+      } else if (b == 2 && in.pickOnly) {
+        static bool built; static std::vector<int> pickObjs;
+        if (!built) { built = true; for (auto* n : {"objPlayerMouse", "objPlayerPig", "objPlayerBiker", "objPlayerBikerHouse", "objPhoneConversation", "objTutorialLight", "objLightingEngine"}) for (int o = 0; o < NOBJECTS; o++) if (!strcmp(OBJECTS[o].name, n)) { pickObjs.push_back(o); break; } }
+        for (int o : pickObjs) each(o, [&](Instance* i) { if (usable(i)) rt_event(i, i, 6, 51); });
+      } else all(6, 49 + b);
+    }
+    if (released) {
+      if (b == 1 && in.attackOnly) {}
+      else if (b == 2 && in.pickOnly) {
+        static bool built; static std::vector<int> pickRel;
+        if (!built) { built = true; for (auto* n : {"objPlayerMouse", "objPlayerPig", "objPlayerBiker", "objPlayerBikerHouse", "objPhoneConversation", "objTutorialLight", "objLightingEngine", "objGolfBag"}) for (int o = 0; o < NOBJECTS; o++) if (!strcmp(OBJECTS[o].name, n)) { pickRel.push_back(o); break; } }
+        for (int o : pickRel) each(o, [&](Instance* i) { if (usable(i)) rt_event(i, i, 6, 57); });
+      } else all(6, 55 + b);
+    }
+  }
+  if (held.interact && !before.interact) {      // the demo preset's Cross (execution/interact) uses the old mouse-interaction events without making L or R interact
+    const int born = rt_next_id();
+    all(6, 54);
+    static bool built; static std::vector<int> only53, held51, held50;
+    if (!built) {
+      built = true; auto has = [&](int o, int sub) { auto f = objsWith.find(6 << 16 | sub); return f != objsWith.end() && std::binary_search(f->second.begin(), f->second.end(), o); };
+      for (int o = 0; o < NOBJECTS; o++) if (has(o, 53) && !has(o, 54)) only53.push_back(o);
+      auto add = [&](std::vector<int>& v, const char* n) { for (int i = 0; i < NOBJECTS; i++) if (!strcmp(OBJECTS[i].name, n)) { v.push_back(i); return; } };
+      for (auto* n : {"objBedClip", "objInvestigationFileSpread", "objKitchenCounterClip1", "objKitchenCounterClip2", "objKitchenCounterClip3", "objKitchenShelfClip", "objLivingRoomClip1", "objLivingRoomClip2", "objMCForm", "objPlayerForm", "objTableClip"}) add(held51, n);
+      for (auto* n : {"objDumpster", "objJanitorComputer"}) add(held50, n);
+    }
+    if (!pend) for (int o : only53) each(o, [&](Instance* i) { if ((int)i->id < born && usable(i)) rt_event(i, i, 6, 53); });
+    if (!pend) for (int o : held51) each(o, [&](Instance* i) { if ((int)i->id < born && usable(i)) rt_event(i, i, 6, 51); });
+    if (!pend) for (int o : held50) each(o, [&](Instance* i) { if ((int)i->id < born && usable(i)) rt_event(i, i, 6, 50); });
+  }
   if (in.wheel > 0) all(6, 60); if (in.wheel < 0) all(6, 61);
   all(3, 0);
   snap = rt_all(); for (auto* i : snap) if ((i->runs || i->path_index >= 0) && usable(i) && !pend) advance(i);

@@ -1,8 +1,7 @@
 #pragma once
 class Str;
 enum {
-  CLASSIC, MODERN, DPAD, LAYOUTS
-};      // CLASSIC: the first scheme. MODERN: L held looks ahead, R finishes, UP is a tap. DPAD: MODERN with stick and D-pad changed over, for a stick that drifts
+  CLASSIC, MODERN, DPAD, LAYOUTS };      // MODERN: the PSP demo's main preset with walking on the analog stick (stick walks in any direction; D-pad aims; Cross executes/interacts; Circle skips; Square holds aim; Triangle locks; L picks up/throws; R attacks). DPAD: the same with D-pad and stick changed over (D-pad walks, stick aims). CLASSIC is hidden and only kept for old recordings/tests
 enum { CUSTOM_MAX = 8, PRESETS = LAYOUTS + CUSTOM_MAX };      // additional control presets made in the editor, kept with the save
 extern int padLayout, padAssist;
 int layoutBase(int layout);     // built-in layout whose tuning a custom preset uses

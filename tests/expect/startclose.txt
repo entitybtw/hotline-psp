@@ -11,5 +11,5 @@ step 540 rmTutorial, player 1 at 280 188, state 32fa2481
 step 600 rmTutorial, player 1 at 280 188, state ae6ad282
 step 660 rmTutorial, player 1 at 280 188, state ca5ed20d
 step 720 rmTutorial, player 1 at 280 188, state 50ef9ae0
-step 780 rmTutorial, player 1 at 280 188, state e29ba415
-step 840 rmTutorial, player 1 at 280 188, state 88605498
+step 780 rmPause, player 0 at 0 0, state 4de6ae11
+step 840 rmPause, player 0 at 0 0, state 3c27e7c1

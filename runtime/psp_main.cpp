@@ -75,13 +75,13 @@ struct Pad { int a, b; unsigned k; int x, y; }; static std::vector<Pad> pad; sta
 static void readPad() { FILE* f = fopen((home + "/pad.txt").c_str(), "r"); if (!f) return; Pad p; while (fscanf(f, "%d %d %x %d %d", &p.a, &p.b, &p.k, &p.x, &p.y) == 5) { pad.push_back(p); padEnd = std::max(padEnd, p.b); } fclose(f); }
 static void padActs() { static std::vector<std::pair<int, int>> v; static bool read; if (!read) { read = true; if (FILE* f = fopen((home + "/acts.txt").c_str(), "r")) { int a, b; while (fscanf(f, "%d %d", &a, &b) == 2) v.push_back({a, b}); fclose(f); } } for (auto& q : v) if (q.first == frameNo) { if (q.second == -99) tired = testSleep = true; else if (q.second == -98) testDeep = 1; else if (q.second == -97) onPower(0, PSP_POWER_CB_RESUME_COMPLETE | 50, nullptr); else replayAct(q.second); } }      // tests: "step action", actions as in replay.h
 static uint32_t drawTime() { return tDraw > gs.wait ? tDraw - gs.wait : 0; }      // nothing is drawn in a step that leaves the room
-// the layout chosen on the Controls page and kept with the progress; the first time MODERN with aim assist. controls.txt next to the EBOOT: a "layout modern|classic|dpad" to start with, and single settings that always count ("assist 15": see controls.h)
+// the layout chosen on the Controls page and kept with the progress; the first time MODERN with aim assist. controls.txt next to the EBOOT: a "layout modern|dpad" to start with, and single settings that always count ("assist 15": see controls.h)
 static void schemeRead(bool start) {
   controlsLoad();
   if (start && !layoutSaved()) padLayout = MODERN, padAssist = 1;
   FILE* f = fopen((home + "/controls.txt").c_str(), "r"); if (!f) f = fopen((home + "/controls.ini").c_str(), "r");
   std::vector<std::pair<std::string, std::string>> own;
-  if (f) { char l[200], k[32], v[32]; while (fgets(l, sizeof l, f)) if (!schemeSplit(l, k, v)) continue; else if (!strcmp(k, "layout")) { if (start) { int c = v[0]; if (c == 'm' || c == 'c' || c == 'd') padLayout = c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, padAssist = c != 'c'; else pspLog("controls.txt: no layout %s\n", v); } } else own.push_back({k, v}); fclose(f); }
+  if (f) { char l[200], k[32], v[32]; while (fgets(l, sizeof l, f)) if (!schemeSplit(l, k, v)) continue; else if (!strcmp(k, "layout")) { if (start) { int c = v[0]; if (c == 'm' || c == 'c' || c == 'd') padLayout = c == 'd' ? DPAD : MODERN, padAssist = c != 'c'; else pspLog("controls.txt: no layout %s\n", v); } } else own.push_back({k, v}); fclose(f); }      // classic is the old name, now Modern without assist
   scheme = schemeOf(padLayout, padAssist);
   for (auto& q : own) { const char* v = q.second.c_str(); if (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) { if (!schemeLine(q.first.c_str(), atoi(v))) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); } else if (!schemeBind(q.first.c_str(), v)) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); }
   pspLog("layout %d, assist %d\n", padLayout, padAssist);

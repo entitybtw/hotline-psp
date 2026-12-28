@@ -20,7 +20,7 @@ extern std::map<int, bool> layerHidden; extern Room* here; extern int frameNo; e
 bool loadPack(const char* dir); uint8_t* loadFile(const std::string& base, size_t& size); bool readRoomData(const std::string& dir, int room, int at, void* out, size_t size);
 void unlockAll(bool letters = false); std::string saveText(); bool saveRestore(const std::string& text); extern int filesVer;   // progress and settings as one text; filesVer goes up when the game writes a file
 // input for the coming step: keys by GameMaker code, mouse in display coordinates
-struct Input { bool key[256] = {}; bool button[4] = {}; int wheel = 0; float mx = 720, my = 405; };
+struct Input { bool key[256] = {}; bool button[4] = {}; bool interact = false, attackOnly = false, pickOnly = false; int wheel = 0; float mx = 720, my = 405; };
 constexpr int DISPLAY_W = 1440, DISPLAY_H = 810, CANVAS_W = 480, CANVAS_H = 270;
 void gameStart(); extern uint32_t (*rt_clock)(); extern uint32_t tLogic, tDraw;   // microseconds of the last step, if a clock is set
  bool gameStep(const Input& in); void gotoRoom(int r); uint32_t stateHash();

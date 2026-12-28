@@ -42,12 +42,12 @@ step 2400 rmHouse4Right, player 0 at 0 0, state 0676cbfc
 step 2460 rmPause, player 0 at 0 0, state 1d60a9d7
 step 2520 rmPause, player 0 at 0 0, state 5b587bb4
 step 2580 rmPoliceHQFloor1, player 1 at 248 8, state b6298797
-step 2640 rmPoliceHQFloor1, player 1 at 186 1, state 9161bc57
-step 2700 rmPoliceHQFloor1, player 1 at 237 24, state 3e2b1e63
-step 2760 rmPoliceHQFloor1, player 1 at 215 29, state 89de293d
+step 2640 rmPoliceHQFloor1, player 1 at 186 1, state 6fb796f0
+step 2700 rmPoliceHQFloor1, player 1 at 237 24, state 10161e01
+step 2760 rmPoliceHQFloor1, player 1 at 215 29, state 0a34a6c0
 step 2820 rmPoliceHQFloor1, player 1 at 312 58, state d1e4e030
 step 2880 rmPoliceHQFloor1, player 1 at 245 48, state ff778505
-step 2940 rmPoliceHQFloor1, player 1 at 280 45, state 21412cde
+step 2940 rmPoliceHQFloor1, player 1 at 280 45, state 97516907
 step 3000 rmBossClubFloor3, player 0 at 0 0, state 14907ca9
 step 3060 rmBossClubFloor3, player 0 at 0 0, state a88facce
 step 3120 rmBossClubFloor3, player 0 at 0 0, state e74a862b

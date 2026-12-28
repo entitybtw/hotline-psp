@@ -28,23 +28,20 @@ static std::string button(unsigned mask) {
   static const struct { unsigned bit; const char* s; } B[] = {{P_TRIANGLE, TRI_}, {P_CIRCLE, O_}, {P_SQUARE, SQ_}, {P_CROSS, X_}, {P_L, L_}, {P_R, R_}, {P_UP, UP_}, {P_DOWN, DOWN_}, {P_LEFT, LEFT_}, {P_RIGHT, RIGHT_}, {P_START, "START"}, {P_SELECT, "SELECT"}};
   std::string o; for (auto& b : B) if (mask & b.bit) { if (!o.empty()) o += "+"; o += b.s; } return o.empty() ? std::string(word("NONE")) : o;
 }
-static std::string bindText(unsigned mask, int layout, unsigned plain, const char* dpadGlyph) {
-  if (layout == DPAD && mask == plain) return dpadGlyph;
-  return button(mask);
-}
 Str layoutButtonText(unsigned mask) { return Str::copy(button(mask).c_str()); }
 Str prompt(const Str& k) {
-  const char* s = k.c(); const int layout = layoutBase(padLayout); const bool padWalk = layout == DPAD;
+  const char* s = k.c(); const int layout = layoutBase(padLayout); const bool iso = scheme.iso != 0, padWalk = layout == DPAD;
   auto tap = [](const char* w, const std::string& b) { return std::string(w) + " " + b; };
-  if (!strcmp(s, "assist")) return Str::copy(padAssist ? "On" : "Off");
+  if (!strcmp(s, "assist")) return Str::copy(padAssist ? "ON" : "OFF");
   if (!strcmp(s, "assistlabel")) return Str::copy(word("AIM ASSIST"));
+  if (!strcmp(s, "language")) return Str::copy(word("LANGUAGE"));
   if (!strcmp(s, "renameword")) return Str::copy(word("RENAME"));
   if (!strcmp(s, "newpreset")) return Str::copy(word("NEW PRESET"));
   if (!strcmp(s, "deleteword")) return Str::copy(word("DELETE PRESET"));
   if (!strcmp(s, "deleteconfirm")) return Str::copy(word("PRESS SELECT AGAIN"));
   if (!strcmp(s, "aim")) {
     unsigned masks[4] = {scheme.aimL, scheme.aimU, scheme.aimR, scheme.aimD};
-    std::string v; for (unsigned m : masks) if (m) v += button(m);
+    std::string v; if (iso) v += layout == DPAD ? NUB_ : PAD_; for (unsigned m : masks) if (m) v += button(m);
     return Str::copy(v.empty() ? word("NONE") : v.c_str());
   }
   if (!strcmp(s, "aim_up")) return Str::copy(word("AIM UP"));
@@ -53,6 +50,9 @@ Str prompt(const Str& k) {
   if (!strcmp(s, "aim_right")) return Str::copy(word("AIM RIGHT"));
   if (!strcmp(s, "editlabel")) return Str::copy(word("EDIT CONTROLS"));
   if (!strcmp(s, "resetlabel")) return Str::copy(word("RESET DEFAULTS"));
+  if (!strcmp(s, "walkname")) return Str::copy("Walk");
+  if (!strcmp(s, "aimname")) return Str::copy("Aim");
+  if (!strcmp(s, "proceed")) return Str::copy((std::string(X_) + " TO PROCEED!").c_str());
   if (!strcmp(s, "none")) return Str::copy(word("NONE"));
   if (!strcmp(s, "backword")) return Str::copy(word("BACK"));
   if (!strcmp(s, "editword")) return Str::copy(word("EDIT"));
@@ -71,23 +71,28 @@ Str prompt(const Str& k) {
   if (!strcmp(s, "attack")) { std::string v = button(scheme.btnFire); return Str::copy(v.c_str()); }
   if (!strcmp(s, "btn_attack")) { std::string v = button(scheme.btnFire); return Str::copy(v.c_str()); }
   if (!strcmp(s, "btn_pick")) { std::string v = button(scheme.btnPick); return Str::copy(v.c_str()); }
-  if (!strcmp(s, "btn_lock")) { std::string v = bindText(scheme.btnLock, layout, P_UP, NUP_); return Str::copy(v.c_str()); }
+  if (!strcmp(s, "btn_lock")) { std::string v = button(scheme.btnLock); return Str::copy(v.c_str()); }
   if (!strcmp(s, "btn_aim")) { std::string v = button(scheme.hold ? scheme.btnPick : scheme.btnLook); return Str::copy(v.c_str()); }
   if (!strcmp(s, "pick")) { std::string v = scheme.hold ? tap(word("Tap"), button(scheme.btnPick)) : button(scheme.btnPick); return Str::copy(v.c_str()); }
   if (!strcmp(s, "Pick")) { std::string v = scheme.hold ? tap(word("Tap"), button(scheme.btnPick)) : tap(word("Press"), button(scheme.btnPick)); return Str::copy(v.c_str()); }
   if (!strcmp(s, "pickdo")) { std::string v = scheme.hold ? tap(word("tap"), button(scheme.btnPick)) : tap(word("press"), button(scheme.btnPick)); return Str::copy(v.c_str()); }
   if (!strcmp(s, "pickby")) return Str::copy(scheme.hold ? "By tapping" : "By pressing");
-  if (!strcmp(s, "look")) { std::string v = scheme.hold ? tap(word("Hold"), button(scheme.btnPick)) : button(scheme.btnLook); return Str::copy(v.c_str()); }
-  if (!strcmp(s, "lookdo")) { std::string v = scheme.hold ? tap(word("Hold"), button(scheme.btnPick)) : tap(word("Use"), button(scheme.btnLook)); return Str::copy(v.c_str()); }
-  if (!strcmp(s, "lock") || !strcmp(s, "lockpage")) { std::string v = tap(word(scheme.lock ? "Tap" : "Hold"), bindText(scheme.btnLock, layout, P_UP, NUP_)); return Str::copy(v.c_str()); }
-  if (!strcmp(s, "lockdo")) { std::string v = tap(word(scheme.lock ? "tap" : "press"), bindText(scheme.btnLock, layout, P_UP, NUP_)); return Str::copy(v.c_str()); }
-  if (!strcmp(s, "skip")) { std::string v = tap(word("Hold"), button(scheme.btnPick)); return Str::copy(v.c_str()); }
-  if (!strcmp(s, "finish")) {
-    std::string fin = bindText(scheme.btnFinish, layout, P_DOWN, NDOWN_);
-    if (!scheme.finish) return Str::copy(fin.c_str());
-    std::string f = button(scheme.btnFire); return Str::copy((f == fin ? f : f + " " + word("or") + " " + fin).c_str());
+  if (!strcmp(s, "look")) {
+    std::string v = iso ? tap(word("Hold"), button(scheme.btnLook)) : scheme.hold ? tap(word("Hold"), button(scheme.btnPick)) : button(scheme.btnLook);
+    return Str::copy(v.c_str());
   }
-  if (!strcmp(s, "shield")) { std::string v = bindText(scheme.btnFinish, layout, P_DOWN, NDOWN_); return Str::copy(v.c_str()); }
+  if (!strcmp(s, "lookdo")) {
+    std::string v = iso || scheme.hold ? tap(word("Hold"), button(iso ? scheme.btnLook : scheme.btnPick)) : tap(word("Use"), button(scheme.btnLook));
+    return Str::copy(v.c_str());
+  }
+  if (!strcmp(s, "lock") || !strcmp(s, "lockpage")) { std::string v = tap(word(scheme.lock ? "Tap" : "Hold"), button(scheme.btnLock)); return Str::copy(v.c_str()); }
+  if (!strcmp(s, "lockdo")) { std::string v = tap(word(scheme.lock ? "tap" : "press"), button(scheme.btnLock)); return Str::copy(v.c_str()); }
+  if (!strcmp(s, "skip")) { std::string v = tap(word("Hold"), button(scheme.btnSkip ? scheme.btnSkip : scheme.btnPick)); return Str::copy(v.c_str()); }
+  if (!strcmp(s, "finish")) {
+    if (!scheme.finish) { std::string v = button(scheme.btnFinish); return Str::copy(v.c_str()); }
+    std::string f = button(scheme.btnFire), b = button(scheme.btnFinish); return Str::copy((f == b ? f : f + " " + word("or") + " " + b).c_str());
+  }
+  if (!strcmp(s, "shield")) { std::string v = button(scheme.btnFinish); return Str::copy(v.c_str()); }
   rt_warn("no such prompt"); return Str("?");
 }
 float layout_now() { return padLayout; }
@@ -97,6 +102,7 @@ Str layoutPresetName(int layout) {
     int n = layout - LAYOUTS + 1; std::string v = std::string(word("CUSTOM")) + " " + std::to_string(n); return Str::copy(v.c_str());
   }
   int k = layout >= 0 && layout < LAYOUTS ? layout : MODERN;
+  if (k == CLASSIC) k = MODERN;
   return Str::copy(word(NAMES[k]));
 }
 void layoutWrite() {
@@ -122,5 +128,6 @@ bool layoutSaved() {
   if (v.size() == 3) l = (v[0] - '0') * 10 + (v[1] - '0'), a = v[2] - '0';
   else if (v.size() >= 2) l = v[0] - '0', a = v[1] - '0';
   if (l < 0 || l >= PRESETS || a < 0 || a > 1 || (l >= LAYOUTS && !layoutCustom(l))) return false;
+  if (l == CLASSIC) l = MODERN;
   padLayout = l; padAssist = a; return true;
 }
