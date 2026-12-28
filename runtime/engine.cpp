@@ -246,8 +246,10 @@ static void readRoom(Room& r) {
     rt_warn("room data is missing or damaged");
     return;
   }
-  memcpy(r.inst.data(), d.data(), a);
-  memcpy(r.tile.data(), d.data() + a, b);
+  if (a)
+    memcpy(r.inst.data(), d.data(), a);
+  if (b)
+    memcpy(r.tile.data(), d.data() + a, b);
   if (pause)
     kept = r, have = true;
 }
