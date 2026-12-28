@@ -200,7 +200,7 @@ float sprite_add(const Str& n, float, float, float, float ox, float oy) {
   lastShot = -1;
   int p = f->second;
   shots.erase(f); // only the pause menu does this, and it forgets its picture on restart and quit
-  if (p >= 0) {
+  if (p != -1) {
     rt_lookVer++;
     Sprite s{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1,
             {{0, 0, (short)CANVAS_W, (short)CANVAS_H, p, -1}}};
