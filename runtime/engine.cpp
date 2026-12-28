@@ -2440,6 +2440,8 @@ static void settlePending() {
         delete i;
       stash.clear();
       dropSaves();
+      rt_clear_lists();
+      G.v_listsready = G.v_bonuslist = G.v_roomlist = G.v_showlist = 0;
       rt_set_live({}, 0);
       surfaceSweep({});
       gfxDropShot();

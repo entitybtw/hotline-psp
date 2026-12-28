@@ -18,6 +18,15 @@ struct Soft : Target {
 static Soft screen(CANVAS_W, CANVAS_H);
 static const Px* pixels;
 static std::vector<std::vector<Px>*> made; // pictures made while playing: pix = -2, -3, ...
+static int keepMade(std::vector<Px>* v) {
+  for (size_t i = 0; i < made.size(); i++)
+    if (!made[i]) {
+      made[i] = v;
+      return -2 - (int)i;
+    }
+  made.push_back(v);
+  return -1 - (int)made.size();
+}
 bool gfxLoad(const std::string& dir) {     // only the pictures actually drawn get read from disk
   int fd = open((dir + "/pix.bin").c_str(), O_RDONLY);
   struct stat st;
@@ -71,13 +80,15 @@ int beGrab(Target* s, int x, int y, int w, int h) {
     const Px* p = &((Soft*)s)->px[(y + j) * s->w + x];
     v->insert(v->end(), p, p + w);
   }
-  made.push_back(v);
-  return -1 - (int)made.size();
+  return keepMade(v);
 }
 void beDrop(int pix) {
   if (pix > -2)
     return;
-  auto& m = made[-2 - pix];
+  size_t k = (size_t)(-2 - pix);
+  if (k >= made.size())
+    return;
+  auto& m = made[k];
   delete m;
   m = nullptr;
 }

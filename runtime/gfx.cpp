@@ -177,6 +177,7 @@ float sprite_save(float, float, const Str&) {
 }
 static std::map<std::string, int> shots; // saved screens
 static float lastShot = -1; // sprite made from the last saved screen (the pause menu's background)
+static int shotSlot = -1;   // its slot in `sprites`, reused for each saved screen
 void gfxDropShot() {
   if (lastShot >= 0)
     sprite_delete(lastShot);
@@ -199,9 +200,17 @@ float sprite_add(const Str& n, float, float, float, float ox, float oy) {
   lastShot = -1;
   int p = f->second;
   shots.erase(f); // only the pause menu does this, and it forgets its picture on restart and quit
-  float s = newSprite(p, CANVAS_W, CANVAS_H, (int)ox, (int)oy);
-  if (s >= 0)
-    return lastShot = s;
+  if (p >= 0) {
+    rt_lookVer++;
+    Sprite s{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1,
+            {{0, 0, (short)CANVAS_W, (short)CANVAS_H, p, -1}}};
+    if (shotSlot < 0 || shotSlot >= (int)sprites.size()) {
+      sprites.push_back(s);
+      shotSlot = (int)sprites.size() - 1;
+    } else
+      sprites[shotSlot] = s;
+    return lastShot = (float)shotSlot;
+  }
   sprites.push_back(
       Sprite{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1, {{0, 0, 0, 0, -1, -1}}});
   return (float)sprites.size() - 1;

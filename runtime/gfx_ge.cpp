@@ -42,6 +42,15 @@ struct Own {
   bool vram16 = false; // the snapshot lives in video memory (linear); otherwise it is swizzled in main memory
 };
 static std::vector<Own*> own; // pictures made while playing: pix = -2, -3, ...
+static int keepOwn(Own* o) {
+  for (size_t i = 0; i < own.size(); i++)
+    if (!own[i]) {
+      own[i] = o;
+      return -2 - (int)i;
+    }
+  own.push_back(o);
+  return -1 - (int)own.size();
+}
 #ifdef GECOUNT
 #include "gecount.h"
 #else
@@ -2815,8 +2824,7 @@ int beGrab(Target* s, int x, int y, int w, int h) {
     Own* o = new Own{w, h, 512, (Px*)pauseTiles};
     o->solid = o->sw16 = o->vram16 = true;
     pauseFreeAt = 1 << 30;
-    own.push_back(o);
-    return -1 - (int)own.size();
+    return keepOwn(o);
   }
   if (s == &screen && tgt == &screen)
     if (Px* p = (Px*)memalign(64, (((w + 7) & ~7) * h * 4 + 63) &
@@ -2834,8 +2842,7 @@ int beGrab(Target* s, int x, int y, int w, int h) {
       sceGuTexSync();
       sceGuTexFlush();
       on.kind = -1;
-      own.push_back(o);
-      return -1 - (int)own.size();
+      return keepOwn(o);
     }
   runNow();
   reap(true);
@@ -2865,8 +2872,7 @@ int beGrab(Target* s, int x, int y, int w, int h) {
       o->px[i] |= 0xff000000u;
     start();
     sceKernelDcacheWritebackRange(o->px, size);
-    own.push_back(o);
-    return -1 - (int)own.size();
+    return keepOwn(o);
   }
   std::vector<Px*> copy;
   if (s != &screen && ((Surf*)s)->full)
@@ -2906,13 +2912,15 @@ int beGrab(Target* s, int x, int y, int w, int h) {
     free(q);
   start();
   sceKernelDcacheWritebackRange(o->px, (o->bw * h * 4 + 63) & ~63);
-  own.push_back(o);
-  return -1 - (int)own.size();
+  return keepOwn(o);
 }
 void beDrop(int pix) {
   if (pix > -2)
     return;
-  Own*& o = own[-2 - pix];
+  size_t k = (size_t)(-2 - pix);
+  if (k >= own.size())
+    return;
+  Own*& o = own[k];
   if (o) {
     if (o == inArena)
       inArena = nullptr, art[nSheets].last = frames;
