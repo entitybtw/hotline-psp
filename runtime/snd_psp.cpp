@@ -11,14 +11,17 @@
 #include <pspmp3.h>
 #include <psputility.h>
 void pspLog(const char* f, ...); static char dir_[200]; static short* rec; static int recMax; static volatile int recLen;
-static volatile unsigned mixTime, mixWorst, mixCount, gaps; static volatile int outFail; constexpr int BLOCK = 512;
+static volatile unsigned mixTime, mixWorst, mixCount, gaps; static volatile int outFail;
+static volatile bool ending; static volatile bool playerDone = true, musicDone = true; static bool modCodec, modMp3, modMp3Res;
+constexpr int BLOCK = 512;
 static int player(SceSize, void*) {
-  static int16_t buf[2][BLOCK * 2] __attribute__((aligned(64))); int ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, BLOCK, PSP_AUDIO_FORMAT_STEREO); if (ch < 0) { pspLog("sound: no channel (%08x)\n", ch); return 0; }
-  int wrong = 0; for (int k = 0;; k ^= 1) {
+  static int16_t buf[2][BLOCK * 2] __attribute__((aligned(64))); int ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, BLOCK, PSP_AUDIO_FORMAT_STEREO); if (ch < 0) { pspLog("sound: no channel (%08x)\n", ch); playerDone = true; return 0; }
+  int wrong = 0; for (int k = 0; !ending; k ^= 1) {
     unsigned t = sceKernelGetSystemTimeLow(); sndMix(buf[k], BLOCK); t = sceKernelGetSystemTimeLow() - t; mixTime += t; mixCount++; if (t > mixWorst) mixWorst = t;
     if (rec && recLen + BLOCK <= recMax) { memcpy(rec + recLen * 2, buf[k], BLOCK * 4); recLen += BLOCK; }
     if (mixCount > 4 && sceAudioGetChannelRestLength(ch) == 0) gaps++; if (int e = sceAudioOutputBlocking(ch, PSP_AUDIO_VOLUME_MAX, buf[k]); e < 0) { outFail = e; sceKernelDelayThread(10000); if (++wrong % 50 == 0) { sceAudioChRelease(ch); int c = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, BLOCK, PSP_AUDIO_FORMAT_STEREO); if (c >= 0) ch = c; pspLog("sound: a new channel after %08x: %d\n", e, c); } } else wrong = 0;      // an error returns at once: without the pause nothing else would run
   }
+  sceAudioChRelease(ch); playerDone = true; return 0;
 }
 // ---- music
 static uint8_t in[65536 + 1472] __attribute__((aligned(64))); static uint8_t pcm[1152 * 4 * 4] __attribute__((aligned(64))); static SceUID file = -1; static int mp3 = -1; static uint32_t from; static unsigned at; static volatile bool woke; static volatile unsigned fails, loops, readWorst;
@@ -42,6 +45,7 @@ static bool open(int song, unsigned frame) {                         // frame: w
 static int music(SceSize, void*) {
   int served = 0, song = -1, bad = 0, empty = 0;
   for (;;) {
+    if (ending) break;
     if (musWant != served) { served = musWant; song = musSong; shut(); musPut = musGot = 0; bad = 0; if (song >= 0 && !open(song, testLeft && testLeft < songs[song].frames ? songs[song].frames - testLeft : 0)) { pspLog("music: cannot open %s: %s %08x\n", songs[song].name, failWhat, failCode); fails++; bad = 1; } asm volatile("" ::: "memory"); musServed = served; continue; }
     if (woke) { woke = false; if (song >= 0) bad = std::max(bad, 1); }
     if (song >= 0 && bad) {                                          // the card needs a moment after sleep
@@ -54,18 +58,29 @@ static int music(SceSize, void*) {
     if (n <= 0 || at >= end) { loops++; if (from || sceMp3ResetPlayPosition(mp3) < 0) { if (!open(song, 0)) bad = 1; } at = 0; continue; }      // from the start again
     int c = n / 4; for (int i = 0; i < c; i++, at++) if (at >= DELAY && at < end) { uint32_t w = musPut & (MUS_RING - 1); musRing[w * 2] = d[i * 2]; musRing[w * 2 + 1] = d[i * 2 + 1]; asm volatile("" ::: "memory"); musPut = musPut + 1; }
   }
+  shut(); musicDone = true; return 0;
 }
-static SceUID tPlay, tMusic;      // the music thread has 32 KB of stack: Sony's decoder runs on it, and nobody knows how much that takes (our own part: 1.3 KB)
+static SceUID tPlay = -1, tMusic = -1;      // the music thread has 32 KB of stack: Sony's decoder runs on it, and nobody knows how much that takes (our own part: 1.3 KB)
 void pspSoundStart(const std::string& dir, short* record, int max) {
-  snprintf(dir_, sizeof dir_, "%s", dir.c_str()); rec = record; recMax = max; if (!sndLoad(dir)) { pspLog("sound: sound.z is missing or damaged, no sound\n"); return; }
-  SceUID t = tPlay = sceKernelCreateThread("sound", player, 0x10, 0x4000, PSP_THREAD_ATTR_USER, nullptr); if (t < 0 || sceKernelStartThread(t, 0, nullptr) < 0) { pspLog("sound: thread %08x\n", t); sndOn = false; return; }
-  int a = sceUtilityLoadModule(PSP_MODULE_AV_AVCODEC), b = sceUtilityLoadModule(PSP_MODULE_AV_MP3), c = sceMp3InitResource(); bool ok = b >= 0 && c >= 0; pspLog("sound: %d songs, decoder %08x %08x %08x, free memory %d KB\n", (int)songs.size(), a, b, c, (int)sceKernelTotalFreeMemSize() / 1024);
-  if (!ok) songs.clear(); else if (!songs.empty()) { t = tMusic = sceKernelCreateThread("music", music, 0x12, 0x8000, PSP_THREAD_ATTR_USER, nullptr); if (t < 0 || sceKernelStartThread(t, 0, nullptr) < 0) pspLog("music: thread %08x\n", t); }
+  snprintf(dir_, sizeof dir_, "%s", dir.c_str()); rec = record; recMax = max; ending = false; tPlay = tMusic = -1; if (!sndLoad(dir)) { pspLog("sound: sound.z is missing or damaged, no sound\n"); return; }
+  playerDone = musicDone = false;
+  SceUID t = tPlay = sceKernelCreateThread("sound", player, 0x10, 0x4000, PSP_THREAD_ATTR_USER, nullptr); if (t < 0 || sceKernelStartThread(t, 0, nullptr) < 0) { pspLog("sound: thread %08x\n", t); sndOn = false; tPlay = -1; playerDone = true; return; }
+  int a = sceUtilityLoadModule(PSP_MODULE_AV_AVCODEC), b = sceUtilityLoadModule(PSP_MODULE_AV_MP3), c = sceMp3InitResource(); modCodec = a >= 0; modMp3 = b >= 0; modMp3Res = c >= 0; bool ok = b >= 0 && c >= 0; pspLog("sound: %d songs, decoder %08x %08x %08x, free memory %d KB\n", (int)songs.size(), a, b, c, (int)sceKernelTotalFreeMemSize() / 1024);
+  if (!ok) songs.clear(); else if (!songs.empty()) { t = tMusic = sceKernelCreateThread("music", music, 0x12, 0x8000, PSP_THREAD_ATTR_USER, nullptr); if (t < 0 || sceKernelStartThread(t, 0, nullptr) < 0) { pspLog("music: thread %08x\n", t); tMusic = -1; } }
+  if (tMusic < 0) musicDone = true;
 }
 void pspSoundWoke() { woke = true; }
 void pspSoundBreak() { if (file >= 0) sceIoClose(file); }                // test: a file from before the sleep is dead
-void pspSoundEnd() {                                                 // the decoder must be idle before the program goes
-  if (!sndOn || songs.empty()) return; musStop(); for (int k = 0; k < 50 && musServed != musWant; k++) sceKernelDelayThread(10000); if (musServed == musWant) sceMp3TermResource();
+void pspSoundEnd() {                                                 // stop the mixer and decoder threads and let go of the audio modules before leaving
+  if (tPlay < 0 && tMusic < 0 && !modCodec && !modMp3 && !modMp3Res) return;
+  ending = true; musStop();
+  for (int k = 0; k < 1000 && ((tPlay >= 0 && !playerDone) || (tMusic >= 0 && !musicDone)); k++) sceKernelDelayThread(1000);
+  if (tPlay >= 0 && !playerDone) { sceKernelTerminateDeleteThread(tPlay); tPlay = -1; }
+  if (tMusic >= 0 && !musicDone) { sceKernelTerminateDeleteThread(tMusic); shut(); tMusic = -1; }
+  if (modMp3Res) { sceMp3TermResource(); modMp3Res = false; }
+  if (modMp3) { sceUtilityUnloadModule(PSP_MODULE_AV_MP3); modMp3 = false; }
+  if (modCodec) { sceUtilityUnloadModule(PSP_MODULE_AV_AVCODEC); modCodec = false; }
+  tPlay = tMusic = -1; sndOn = false;
 }
 void pspSoundTest() {                                                // every song: its last 1.8 seconds and on into the beginning
   testLeft = 70; for (int i = 0; i < (int)songs.size(); i++) { unsigned l = loops, f = fails; int g = sndStat.starved; pspLog("song %d %s at sample %d", i, songs[i].name, recLen); musPlay(i); sceKernelDelayThread(3000000); pspLog(": loops %d, errors %d, late %d\n", loops - l, fails - f, sndStat.starved - g); } testLeft = 0; musStop();
