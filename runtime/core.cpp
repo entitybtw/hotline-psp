@@ -685,10 +685,10 @@ static std::vector<std::vector<Var>*> ls;
 void rt_clear_lists() {
   for (auto* l : ls)
     delete l;
-  ls.clear();
+  std::vector<std::vector<Var>*>().swap(ls);
 }
 static std::vector<Var>* L(float i) {
-  if (i >= 0 && i < ls.size() && ls[(int)i])
+  if (i >= 0 && i < (int)ls.size() && ls[(int)i])
     return ls[(int)i];
   rt_warn("missing list");
   static std::vector<Var> z;
@@ -705,11 +705,11 @@ float ds_list_create() {
   return (float)ls.size() - 1;
 }
 float ds_list_destroy(float i) {
-  auto* l = L(i);
-  if (i >= 0 && i < ls.size() && ls[(int)i]) {
-    delete l;
+  if (i >= 0 && i < (int)ls.size() && ls[(int)i]) {
+    delete ls[(int)i];
     ls[(int)i] = nullptr;
-  }
+  } else
+    L(i);
   return 0;
 }
 float ds_list_add(float i, const Var& v) {
