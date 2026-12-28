@@ -211,9 +211,14 @@ float sprite_add(const Str& n, float, float, float, float ox, float oy) {
       sprites[shotSlot] = s;
     return lastShot = (float)shotSlot;
   }
-  sprites.push_back(
-      Sprite{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1, {{0, 0, 0, 0, -1, -1}}});
-  return (float)sprites.size() - 1;
+  Sprite empty{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1,
+               {{0, 0, 0, 0, -1, -1}}};
+  if (shotSlot < 0 || shotSlot >= (int)sprites.size()) {
+    sprites.push_back(empty);
+    shotSlot = (int)sprites.size() - 1;
+  } else
+    sprites[shotSlot] = empty;
+  return (float)shotSlot;
 } // no memory for the picture: an empty one, because the pause menu only lets go while it exists
 // ---- shapes
 static void rect4(float x1, float y1, float x2, float y2, float c1, float c2, float c3, float c4, bool outline) {
