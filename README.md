@@ -28,7 +28,7 @@ Not an emulator, not a stream: the original game code, translated to C++, on a n
 - **Nine languages**: English, French, Portuguese (Brazil), Spanish, Russian, German, Polish, Italian and Japanese, with the game's own text and glyphs. Switch them in **Options → Language** with Left / Right or **L / R**; the choice is kept with your progress
 - **PSP EBOOT**: ICON0/PIC0/PIC1 menu art from the owner's PSP demo assets (no startup movie or menu sound), and the built game in `build/psp/HOTLINE/`
 - **Saves and sleep mode**: put the PSP to sleep in the middle of a level, and the game pauses when it wakes
-- **Stable memory**: leaks in paths, grids, checkpoints and global lists are fixed; long sessions and repeated reloads keep memory flat, with over 4 MB still free in the PSP-1000 scripted fight run
+- **Stable memory**: leaks in paths, grids, checkpoints, global lists and pause screenshots are fixed; long sessions and repeated reloads keep memory flat, with over 4 MB still free in the PSP-1000 scripted fight run
 - **Pause menu everywhere**: Start opens an animated pause menu in every room, including the bonus and community rooms; its background is a full 480x270 frame, and resuming continues from the same spot without resetting the camera in cutscenes or house/hub rooms
 - **Small**: 113 MB in total, nearly all of it music. The program and all other data take about 10 MB
 
