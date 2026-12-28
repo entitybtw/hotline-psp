@@ -9,6 +9,7 @@
 #include <unistd.h>
 struct Soft : Target { std::vector<Px> px; Soft(int W, int H) : px(W * H) { w = W; h = H; } };
 static Soft screen(CANVAS_W, CANVAS_H); static const Px* pixels; static std::vector<std::vector<Px>*> made;   // pictures made while playing: pix = -2, -3, ...
+static int keepMade(std::vector<Px>* v) { for (size_t i = 0; i < made.size(); i++) if (!made[i]) { made[i] = v; return -2 - (int)i; } made.push_back(v); return -1 - (int)made.size(); }
 bool gfxLoad(const std::string& dir) {                               // only the pictures actually drawn get read from disk
   int fd = open((dir + "/pix.bin").c_str(), O_RDONLY); struct stat st; if (fd < 0 || fstat(fd, &st) || !st.st_size) return false;
   void* p = mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0); close(fd); if (p == MAP_FAILED) return false; pixels = (const Px*)p; return true;
@@ -22,8 +23,8 @@ void beAim(Target*) {}
 void beClear(Px c) { auto& p = ((Soft*)tgt)->px; std::fill(p.begin(), p.end(), c); }
 Tex bePicture(int pix, int w, int h) { Tex t; t.w = w; t.h = h; t.p = pix < 0 ? made[-2 - pix]->data() : pixels + pix; return t; }
 Tex beSurface(Target* s) { Tex t; t.w = s->w; t.h = s->h; t.p = ((Soft*)s)->px.data(); return t; }
-int beGrab(Target* s, int x, int y, int w, int h) { auto* v = new std::vector<Px>; for (int j = 0; j < h; j++) { const Px* p = &((Soft*)s)->px[(y + j) * s->w + x]; v->insert(v->end(), p, p + w); } made.push_back(v); return -1 - (int)made.size(); }
-void beDrop(int pix) { if (pix > -2) return; auto& m = made[-2 - pix]; delete m; m = nullptr; }
+int beGrab(Target* s, int x, int y, int w, int h) { auto* v = new std::vector<Px>; for (int j = 0; j < h; j++) { const Px* p = &((Soft*)s)->px[(y + j) * s->w + x]; v->insert(v->end(), p, p + w); } return keepMade(v); }
+void beDrop(int pix) { if (pix > -2) return; size_t k = (size_t)(-2 - pix); if (k >= made.size()) return; auto& m = made[k]; delete m; m = nullptr; }
 Mesh* beQuads(const std::vector<Quad>&) { return nullptr; }
 bool beTiled(const Tex&, int, int, int, int, int, int, float, const float*) { return false; }
 Mesh* beMesh(const std::vector<const Tile*>&) { return nullptr; } void beMeshFree(Mesh*) {} void beMeshDraw(Mesh*, const float*, float, float, float, float) {}

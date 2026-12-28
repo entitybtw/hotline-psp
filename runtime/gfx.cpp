@@ -57,11 +57,12 @@ static float newSprite(int pic, int w, int h, int ox, int oy) { if (pic == -1) r
 float sprite_delete(float s) { if (s >= N_sprite && s < sprites.size() && !sprites[(int)s].f.empty()) { rt_lookVer++; beDrop(sprites[(int)s].f[0].pix); sprites[(int)s].f.clear(); } return 0; }
 float sprite_save(float, float, const Str&) { return 0; }
 static std::map<std::string, int> shots;                             // saved screens
+static float last = -1; static int shotSlot = -1;                    // sprite made from the last saved screen, reused
 // pictures taken from the screen are numbered -2, -3 ...; -1 means it did not work
 float screen_save(const Str& n) { auto f = shots.find(n.c()); if (f != shots.end()) beDrop(f->second); shots[n.c()] = beGrab(screen, 0, 0, CANVAS_W, CANVAS_H); files["shot"] = ""; return 0; }
-float sprite_add(const Str& n, float, float, float, float ox, float oy) { auto f = shots.find(n.c()); if (f == shots.end()) return -1; static float last = -1; sprite_delete(last); int p = f->second; shots.erase(f);      // only the pause menu does this, and it forgets its picture on restart and quit
-  float s = newSprite(p, CANVAS_W, CANVAS_H, (int)ox, (int)oy); if (s >= 0) return last = s;
-  sprites.push_back(Sprite{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1, {{0, 0, 0, 0, -1, -1}}}); return (float)sprites.size() - 1; }   // no memory for the picture: an empty one, because the pause menu only lets go while it exists
+float sprite_add(const Str& n, float, float, float, float ox, float oy) { auto f = shots.find(n.c()); if (f == shots.end()) return -1; if (last >= 0) sprite_delete(last); last = -1; int p = f->second; shots.erase(f);      // only the pause menu does this, and it forgets its picture on restart and quit
+  if (p != -1) { rt_lookVer++; Sprite s{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1, {{0, 0, (short)CANVAS_W, (short)CANVAS_H, p, -1}}}; if (shotSlot < 0 || shotSlot >= (int)sprites.size()) { sprites.push_back(s); shotSlot = (int)sprites.size() - 1; } else sprites[shotSlot] = s; return last = (float)shotSlot; }
+  Sprite empty{CANVAS_W, CANVAS_H, (int)ox, (int)oy, false, 0, 0, CANVAS_W - 1, CANVAS_H - 1, {{0, 0, 0, 0, -1, -1}}}; if (shotSlot < 0 || shotSlot >= (int)sprites.size()) { sprites.push_back(empty); shotSlot = (int)sprites.size() - 1; } else sprites[shotSlot] = empty; return (float)shotSlot; }   // no memory for the picture: an empty one, because the pause menu only lets go while it exists
 // ---- shapes
 static void rect4(float x1, float y1, float x2, float y2, float c1, float c2, float c3, float c4, bool outline) {
   if (x2 < x1) std::swap(x1, x2); if (y2 < y1) std::swap(y1, y2);

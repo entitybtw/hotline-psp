@@ -160,8 +160,15 @@ CHANGES[('objLevelSelect',(8,'0'))]=(lambda f:lambda t:once('room_goto(mylevel)'
 CHANGES[('objPauseUpdated',(6,'53'))]=(lambda f:lambda t:once('game_load("restart.dat")','game_load("restart.dat") if file_exists("listsong") {file=file_text_open_read("listsong") sxeasy_play(file_text_read_string(file)) file_text_close(file)}')(f(t)))(CHANGES[('objPauseUpdated',(6,'53'))])
 # the same for a new game: Restart in the tutorial, the first dream and the first home
 CHANGES[('script','scrMainMenuSelections')]=(lambda f:lambda t:once('room = nextlevel;','file=file_text_open_write("listsong") file_text_write_string(file,working_directory + "\\Static.mp3") file_text_close(file) file_delete("again") file_delete("newer") room = nextlevel; game_save("restart.dat")')(f(t)))(CHANGES[('script','scrMainMenuSelections')])
+# lists are created once and reused: GameMaker's ds_list objects are not freed when a global variable is overwritten
+_LIST_INIT='if global.listsready = 0 {\nglobal.listsready = 1\nglobal.bonuslist = ds_list_create()\nglobal.roomlist = ds_list_create()\nglobal.showlist = ds_list_create()\n}\n'
+def _list_reuse(var,line):return once(line,_LIST_INIT+'ds_list_clear(%s)'%var)
+CHANGES[('objTitle',(0,'0'))]=_list_reuse('global.bonuslist','global.bonuslist=ds_list_create()')
+CHANGES[('objTitleUpdated',(0,'0'))]=_list_reuse('global.bonuslist','global.bonuslist= ds_list_create();')
+for _s,_v,_l in (('scrResetStory','global.roomlist','global.roomlist=ds_list_create()'),('scrCreateBonusList','global.bonuslist','global.bonuslist=ds_list_create()'),('scrCompileBonusList','global.showlist','global.showlist=ds_list_create()')):CHANGES[('script',_s)]=_list_reuse(_v,_l)
+CHANGES[('objSurfaceManager',(1,'0'))]=lambda t:t.rstrip()+'\nds_list_destroy(surflist)\n'
 # objPause replaces itself with objPauseUpdated at once, so pausing threw the floor's blood and bodies away
-CHANGES[('objSurfaceManager',(7,'4'))]=once('if instance_exists(objPause) exit','if instance_exists(objPause) or instance_exists(objPauseUpdated) exit')
+CHANGES[('objSurfaceManager',(7,'4'))]=once('if instance_exists(objPause) exit','if instance_exists(objPause) or instance_exists(objPauseUpdated) exit\nds_list_clear(surflist)')
 # dogs: glass after furniture still turns 2 into 1, so only 1 is final
 CHANGES[('script','scrDogLook')]=every(('if stop=0 {','if stop=0 and check!=1 {'),('repeat round((point_distance','sweep_begin(x,y,argument0,argument1)\nrepeat round((point_distance'),('with objWallSoftH solid=0','sweep_end()\nwith objWallSoftH solid=0'))
 # these went on testing after the answer was known
