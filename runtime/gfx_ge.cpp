@@ -603,5 +603,31 @@ void beEnd() {
   gs.ge = lastGe; gs.wait = now() - a; buf ^= 1; if (!drop) drawOfs = drawOfs ? 0 : FB; frames++; nq = 0; for (auto* s : every) if (s->exact) forget(s);      // its corners were in this picture's list
   if (!gfxShotName.empty()) { shot(gfxShotName.c_str()); gfxShotName.clear(); } start();
 }
+static bool dialogBorrowed;
+void gfxDialogBegin() {
+  if (!open_) return;
+  if (!paintScreen) { paintScreen = true; beEnd(); }
+  if (open_) { flush(); sceGuFinish(); open_ = false; }
+  wait();
+  if (artBorrowed) { artSleep(); dialogBorrowed = true; }      // the system keyboard needs the 4 MB volatile memory
+  static uint32_t l[64] __attribute__((aligned(64)));
+  sceGuStart(GU_DIRECT, l); sceGuDrawBuffer(GU_PSM_8888, (void*)0, 512); sceGuDispBuffer(480, 272, (void*)FB, 512); sceGuFinish(); wait();
+}
+void gfxDialogClear() {
+  static uint32_t l[256] __attribute__((aligned(64)));
+  sceGuStart(GU_DIRECT, l);
+  sceGuEnable(GU_SCISSOR_TEST); sceGuScissor(0, 0, 480, 272);
+  sceGuClearColor(0xff000000u); sceGuClear(GU_COLOR_BUFFER_BIT);
+  sceGuFinish(); wait();
+}
+void gfxDialogPresent() {
+  sceDisplayWaitVblankStart();
+  sceGuSwapBuffers();
+}
+void gfxDialogEnd() {
+  wait(); nq = first = 0; tgt = &screen; on = State(); on.kind = -1; clipNow[0] = -1; vbl = now();
+  if (dialogBorrowed) { dialogBorrowed = false; artWake(); }
+  start();
+}
 void gfxEnd() { if (open_) { sceGuFinish(); open_ = false; } wait(); sceGuDisplay(GU_FALSE); artSleep(); sceGuTerm(); }
 #endif

@@ -6,3 +6,4 @@ struct GfxStats { int quads, batches, stamps, dropped, tiles, tileMem, tileQuads
   uint32_t ge, wait; int late; }; extern GfxStats gs; extern bool gfxVsync, gfxDirect;
 extern bool artBorrowed, artInList; void artSleep(), artWake(), gfxWoke(), gfxWipe(), artIdle(uint32_t us, int room);
 void gfxInit(); void gfxEnd(); extern std::string gfxShotName; void pspLog(const char* f, ...);
+void gfxDialogBegin(); void gfxDialogClear(); void gfxDialogPresent(); void gfxDialogEnd();      // system dialog (OSK) on top of the game picture

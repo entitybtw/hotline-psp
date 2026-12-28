@@ -18,6 +18,7 @@ extern bool paintScreen;
 #include <psppower.h>
 #include <psprtc.h>
 #include <pspsuspend.h>
+#include <psputility.h>
 extern "C" int sceKernelPowerLock(int), sceKernelPowerUnlock(int);      // in the library but in no header
 #include <stdarg.h>
 #include <unistd.h>
@@ -76,8 +77,88 @@ static void padActs() { static std::vector<std::pair<int, int>> v; static bool r
 static uint32_t drawTime() { return tDraw > gs.wait ? tDraw - gs.wait : 0; }      // nothing is drawn in a step that leaves the room
 // the layout chosen on the Controls page and kept with the progress; the first time MODERN with aim assist. controls.txt next to the EBOOT: a "layout modern|classic|dpad" to start with, and single settings that always count ("assist 15": see controls.h)
 static void schemeRead(bool start) {
-  if (start && !layoutSaved()) padLayout = MODERN, padAssist = 1; FILE* f = fopen((home + "/controls.txt").c_str(), "r"); std::vector<std::pair<std::string, int>> own; if (f) { char l[200], k[32], v[32]; while (fgets(l, sizeof l, f)) if (!schemeSplit(l, k, v)) continue; else if (strcmp(k, "layout")) { if (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) own.push_back({k, atoi(v)}); else pspLog("controls.txt: %s needs a number\n", k); } else if (int c = v[0]; start && strchr("mcd", c)) padLayout = c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, padAssist = c != 'c'; fclose(f); }
-  scheme = schemeOf(padLayout, padAssist); for (auto& q : own) if (!schemeLine(q.first.c_str(), q.second)) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); pspLog("layout %d, assist %d\n", padLayout, padAssist);
+  controlsLoad();
+  if (start && !layoutSaved()) padLayout = MODERN, padAssist = 1;
+  FILE* f = fopen((home + "/controls.txt").c_str(), "r"); if (!f) f = fopen((home + "/controls.ini").c_str(), "r");
+  std::vector<std::pair<std::string, std::string>> own;
+  if (f) { char l[200], k[32], v[32]; while (fgets(l, sizeof l, f)) if (!schemeSplit(l, k, v)) continue; else if (!strcmp(k, "layout")) { if (start) { int c = v[0]; if (c == 'm' || c == 'c' || c == 'd') padLayout = c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, padAssist = c != 'c'; else pspLog("controls.txt: no layout %s\n", v); } } else own.push_back({k, v}); fclose(f); }
+  scheme = schemeOf(padLayout, padAssist);
+  for (auto& q : own) { const char* v = q.second.c_str(); if (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) { if (!schemeLine(q.first.c_str(), atoi(v))) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); } else if (!schemeBind(q.first.c_str(), v)) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); }
+  pspLog("layout %d, assist %d\n", padLayout, padAssist);
+}
+// ---- custom preset name: the system on-screen keyboard
+static int utf8Decode(const char*& p) {
+  const unsigned char* s = (const unsigned char*)p; unsigned c = *s;
+  if (c < 0x80) { p++; return (int)c; }
+  if ((c & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80) { p += 2; return ((c & 31) << 6) | (s[1] & 63); }
+  if ((c & 0xF0) == 0xE0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0x80) == 0x80) { p += 3; return ((c & 15) << 12) | ((s[1] & 63) << 6) | (s[2] & 63); }
+  if ((c & 0xF8) == 0xF0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80 && (s[3] & 0xC0) == 0x80) { p += 4; return ((c & 7) << 18) | ((s[1] & 63) << 12) | ((s[2] & 63) << 6) | (s[3] & 63); }
+  p++; return c;
+}
+static void utf8Append(std::string& o, int cp) {
+  if (cp < 0x80) o += (char)cp;
+  else if (cp < 0x800) { o += (char)(0xC0 | cp >> 6); o += (char)(0x80 | (cp & 63)); }
+  else if (cp < 0x10000) { o += (char)(0xE0 | cp >> 12); o += (char)(0x80 | (cp >> 6 & 63)); o += (char)(0x80 | (cp & 63)); }
+  else { o += (char)(0xF0 | cp >> 18); o += (char)(0x80 | (cp >> 12 & 63)); o += (char)(0x80 | (cp >> 6 & 63)); o += (char)(0x80 | (cp & 63)); }
+}
+static void utf8ToU16(const std::string& s, unsigned short* out, int cap) {
+  int n = 0; const char* p = s.c_str(); while (*p && n < cap - 1) { int c = utf8Decode(p); if (c > 0xFFFF) c = 0xFFFD; out[n++] = (unsigned short)c; } out[n] = 0;
+}
+static std::string u16ToUtf8(const unsigned short* s, int cap) {
+  std::string o;
+  for (int i = 0; i < cap && s[i]; i++) {
+    int c = s[i]; if (c >= 0xD800 && c <= 0xDBFF && i + 1 < cap && s[i + 1] >= 0xDC00 && s[i + 1] <= 0xDFFF) { c = 0x10000 + ((c - 0xD800) << 10) + (s[i + 1] - 0xDC00); i++; }
+    utf8Append(o, c);
+  }
+  return o;
+}
+static int oskGameLanguage() { return PSP_UTILITY_OSK_LANGUAGE_DEFAULT; }
+static void presetRenameDialog(int slot) {
+  static unsigned short intext[64], outtext[64], desc[64];
+  memset(intext, 0, sizeof intext); memset(outtext, 0, sizeof outtext); memset(desc, 0, sizeof desc);
+  std::string initial = presetRenameInitial(slot);
+  utf8ToU16(initial, intext, 64);
+  Str label = prompt(Str("renameword")); utf8ToU16(label.c(), desc, 64);
+  SceUtilityOskData data; memset(&data, 0, sizeof data);
+  data.language = oskGameLanguage(); data.inputtype = PSP_UTILITY_OSK_INPUTTYPE_ALL;
+  data.lines = 1; data.unk_24 = 1; data.desc = desc; data.intext = intext;
+  data.outtextlength = 64; data.outtext = outtext; data.outtextlimit = 24;
+  SceUtilityOskParams params; memset(&params, 0, sizeof params);
+  params.base.size = sizeof(params);
+  int sysLang = 0, swap = 0;
+  sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &sysLang);
+  sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_BUTTON_SWAP, &swap);
+  params.base.language = sysLang; params.base.buttonSwap = swap;
+  params.base.graphicsThread = 17; params.base.accessThread = 19; params.base.fontThread = 18; params.base.soundThread = 16;
+  params.datacount = 1; params.data = &data;
+  gfxDialogBegin();
+  int rc = sceUtilityOskInitStart(&params);
+  pspLog("osk: rename slot %d init %08x\n", slot, rc);
+  if (rc < 0) { gfxDialogEnd(); presetRenameCancel(); return; }
+  bool done = false;
+  while (!quit && !done) {
+    gfxDialogClear();
+    switch (sceUtilityOskGetStatus()) {
+      case PSP_UTILITY_DIALOG_VISIBLE: sceUtilityOskUpdate(1); break;
+      case PSP_UTILITY_DIALOG_QUIT: sceUtilityOskShutdownStart(); break;
+      case PSP_UTILITY_DIALOG_FINISHED: break;
+      case PSP_UTILITY_DIALOG_NONE: done = true; break;
+      default: break;
+    }
+    if (done) break;
+    gfxDialogPresent();
+  }
+  bool changed = done && data.result == PSP_UTILITY_OSK_RESULT_CHANGED;
+  std::string name = changed ? u16ToUtf8(outtext, 64) : std::string();
+  if (name == initial) changed = false;
+  pspLog("osk: done result %d\n", data.result);
+  gfxDialogEnd();
+  if (!quit) for (int k = 0; k < 600; k++) {      // the button that closed the keyboard must not press anything in the menu
+    SceCtrlData p; sceCtrlPeekBufferPositive(&p, 1);
+    if (!(p.Buttons & 0xffff)) break;
+    sceKernelDelayThread(10000);
+  }
+  if (done) presetRenameDone(slot, changed ? name.c_str() : nullptr); else presetRenameCancel();
 }
 static void controls(Input& in) {
   SceCtrlData p; sceCtrlPeekBufferPositive(&p, 1); if (padEnd) { p.Buttons = 0; p.Lx = p.Ly = 128; for (auto& q : pad) if (frameNo >= q.a && frameNo < q.b) { p.Buttons |= q.k; p.Lx = q.x; p.Ly = q.y; } }
@@ -188,7 +269,7 @@ int main(int argc, char** argv) {
     while (!quit) {
       if (padEnd) { if (frameNo >= padEnd) { events(profiled); pspLog("FINISHED\n"); break; } if (frameNo % 60 == 0) { char b[32]; snprintf(b, 32, "/r%05d.ppm", frameNo); gfxShotName = home + b; Instance* me = any(obj("objPlayer")); pspLog("step %d %s, player %d at %.0f %.0f, state %08x\n", frameNo, NAMES_room[(int)R.room], me != nullptr, me ? me->x : 0, me ? me->y : 0, (unsigned)stateHash()); } }
       rt_profile = padEnd ? profile : nullptr; prD = 0; profiled += padEnd > 0;
-      if (padEnd) padActs(); controls(in); paintScreen = !gfxShotName.empty() || padEnd || tired || pace.paint(); stepT0 = now(); bool ok = gameStep(in); stepT0 = now() - stepT0; napTime(); spareTime(tLogic + drawTime()); pace.done(); here->skipped += !paintScreen; saveCheck(); if (padEnd) deepSleep(); if (slept()) tired = false, woke = true; if (frameNo % 60 == 0 && !tired && scePowerGetCpuClockFrequencyInt() < 330) scePowerSetClockFrequency(333, 333, 166); if (woke) { woke = false; scePowerSetClockFrequency(333, 333, 166); pspSoundWoke(); gfxWoke(); pauseSoon = testSleep ? 0 : 3; testSleep = false; pspLog("back from sleep at step %d in %s\n", frameNo, NAMES_room[(int)R.room]); } if (!ok) break; if ((int)R.room != here->room) { tell(); here->objects = (int)rt_all().size(); here = &rooms[here == &rooms[0]]; const int was = rooms[here == &rooms[0]].room; for (int k : {was, (int)R.room}) if (k >= 0 && !strcmp(NAMES_room[k], "rmPause")) logQuiet = now(), pace.due = 0; here->room = (int)R.room; sinceNew = 0; first = {true, (int)stepT0 / 1000}; }      // into the pause menu or out of it: nothing to the card for a moment, and what the step took is not made up for by leaving out pictures
+      if (padEnd) padActs(); controls(in); paintScreen = !gfxShotName.empty() || padEnd || tired || pace.paint(); stepT0 = now(); bool ok = gameStep(in); stepT0 = now() - stepT0; napTime(); spareTime(tLogic + drawTime()); pace.done(); here->skipped += !paintScreen; if (int slot; presetRenameWanted(slot)) presetRenameDialog(slot); saveCheck(); if (padEnd) deepSleep(); if (slept()) tired = false, woke = true; if (frameNo % 60 == 0 && !tired && scePowerGetCpuClockFrequencyInt() < 330) scePowerSetClockFrequency(333, 333, 166); if (woke) { woke = false; scePowerSetClockFrequency(333, 333, 166); pspSoundWoke(); gfxWoke(); pauseSoon = testSleep ? 0 : 3; testSleep = false; pspLog("back from sleep at step %d in %s\n", frameNo, NAMES_room[(int)R.room]); } if (!ok) break; if ((int)R.room != here->room) { tell(); here->objects = (int)rt_all().size(); here = &rooms[here == &rooms[0]]; const int was = rooms[here == &rooms[0]].room; for (int k : {was, (int)R.room}) if (k >= 0 && !strcmp(NAMES_room[k], "rmPause")) logQuiet = now(), pace.due = 0; here->room = (int)R.room; sinceNew = 0; first = {true, (int)stepT0 / 1000}; }      // into the pause menu or out of it: nothing to the card for a moment, and what the step took is not made up for by leaving out pictures
       else { const uint32_t a = tLogic + drawTime(); here->logic.add(tLogic); here->draw.add(drawTime()); here->all.add(a); if (paintScreen) here->ge.add(gs.ge); if (first.due && sinceNew < 40) first.worst = std::max(first.worst, (int)a), first.skipped += !paintScreen, first.ge = paintScreen && sinceNew > 1 ? std::max(first.ge, (int)gs.ge) : first.ge; if (++sinceNew == 45) tell(); if (here->all.n >= 3600) { const int k = here->room; here->objects = (int)rt_all().size(); report(*here); here->room = k; } } }
     tell(); here->objects = (int)rt_all().size(); report(*here); pspLog("stack left %d\n", sceKernelGetThreadStackFreeSize(0)); pspLog("left the game normally\n");
   }
