@@ -1,7 +1,7 @@
 // A test player that has only what a PSP player has: one left thumb (stick or D-pad), one right thumb (face buttons), two index fingers. It reacts late and presses unevenly. Its buttons go through controls.h like the real ones
 #include <random>
 static int envi(const char* n, int d) { const char* e = getenv(n); return e ? atoi(e) : d; }
-static void schemeEnv() { const char* e = getenv("SCHEME"); scheme = Scheme(); if (!e) return; std::istringstream s(e); std::string k, v; while (s >> k >> v) if (k == "layout") scheme = schemeOf(v[0] == 'm' ? MODERN : v[0] == 'd' ? DPAD : CLASSIC, v[0] != 'c'); else if (!schemeLine(k.c_str(), atoi(v.c_str()))) printf("no setting %s\n", k.c_str()); }
+static void schemeEnv() { const char* e = getenv("SCHEME"); scheme = Scheme(); if (!e) return; std::istringstream s(e); std::string k, v; while (s >> k >> v) if (k == "layout") { char c = v[0]; scheme = schemeOf(c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, c != 'c'); } else if (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) { if (!schemeLine(k.c_str(), atoi(v.c_str()))) printf("no setting %s\n", k.c_str()); } else if (!schemeBind(k.c_str(), v.c_str())) printf("no setting %s\n", k.c_str()); }
 static bool modern() { return scheme.hold > 0; }
 struct Seen { Instance* i; float x, y, vx, vy; };
 struct Thumbs {

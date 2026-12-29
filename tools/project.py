@@ -70,27 +70,214 @@ CHANGES[('script','scrInitMainMenu')]=every(('"LEADERBOARDS"','"CONTROLS"'),('"O
 _BACK='{scrSaveVol() scrInitMainMenu() level=0 select=3}'
 CHANGES[('objTitleUpdated',(9,'13'))]=lambda t:'if fade or wait>0 exit\nwait=3\nif level=2 '+_BACK+' else if select=3 {level=2 select=0 scrInitMenuMusic()} else {fade=1 if select<2 scrInitScore() if select=4 file_delete(working_directory+"\\skip")}'
 CHANGES[('objTitleUpdated',(9,'27'))]=lambda t:'if fade or wait>0 exit\nwait=3\nif level=2 '+_BACK+' else {file_delete(working_directory+"\\skip") fade=1 select=4}'
-# the Controls page: everything on one page instead of one move at a time, in the page's own colours; the man in the middle goes through his weapons. Left and right change the layout, CROSS the aim assist
-_ROWS=[('WALK','prompt("walk")'),('AIM','"%s"'%(B.SQUARE+B.TRIANGLE+B.CIRCLE+B.CROSS)),('ATTACK','prompt("attack")'),('TAKE/THROW','prompt("pick")'),('LOOK AHEAD','prompt("look")'),('LOCK ON','prompt("lockpage")'),
-       ('FINISH','prompt("finish")'),('HUMAN SHIELD','prompt("shield")'),('PAUSE','"START"'),('RETRY','"%s"'%B.CROSS),('TALK','"%s"'%B.CROSS),('SKIP TALK','"HOLD %s"'%B.L)]
+# the Controls page: everything on one page instead of one move at a time, in the page's own colours; the man in the middle goes through his weapons. Left and right change the preset, CROSS the aim assist, SQUARE opens the in-game binding editor, where TRIANGLE copies the bindings into a new custom preset
+_ROWS=[('Walk','prompt("walk")'),('Aim','prompt("aim")'),('ATTACK','prompt("attack")'),('Pick Up','prompt("pick")'),('Look','prompt("look")'),('Lock','prompt("lockpage")'),
+       ('Finish Enemy','prompt("finish")'),('Human Shield','prompt("shield")'),('Pause Menu','"START"'),('Restart','"%s"'%B.CROSS),('Advance Dialogue','"%s"'%B.CROSS),('Skip Dialogue','prompt("skip")')]
+_ACTIONS=['act_fire','act_pick','act_look','act_lock','act_finish','aim_up','aim_down','aim_left','aim_right']
 _POSES='sprPWalkUnarmed sprPAttackPunch sprPWalkBat sprPAttackBat sprPWalkShotgun sprPAttackShotgun sprPWalkSilencer sprPAttackSilencer'.split()
 _KEYS='if wait>0 or fade=1 exit\nwait=3\n'
-CHANGES[('script','scrInitControls')]=lambda t:t+'\nmove[0]="Controls"\nsprite[0]=sprPWalkUnarmed\npose=0\n'+'\n'.join('rowname[%d]="%s"'%(i,n) for i,(n,_) in enumerate(_ROWS))+'\n'+'\n'.join('poses[%d]=%s'%q for q in enumerate(_POSES))
+CHANGES[('script','scrInitControls')]=lambda t:t+'\nmove[0]="CONTROLS"\nsprite[0]=sprPWalkUnarmed\npose=0\n'+'\n'.join('rowname[%d]="%s"'%(i,n) for i,(n,_) in enumerate(_ROWS))+'\n'+'\n'.join('poses[%d]=%s'%q for q in enumerate(_POSES))
+CHANGES[('objShowControls',(0,'0'))]=lambda t:t+'\nedopen=0\nedact=0\nedbtn=0\ndelask=0\n'
 CHANGES[('objShowControls',(2,'1'))]=lambda t:'pose=(pose+1) mod %d\nsprite_index=poses[pose]\nimage_index=0\nimage_yscale=1\nif pose mod 2=0 alarm[1]=70 else alarm[1]=50'%len(_POSES)
+def _shadow_text(color, x, y, text):
+    """GML for a two-pass shadowed draw_text, in the page's colours."""
+    return (
+        'draw_set_color(merge_color(%s,c_white,0.5+lengthdir_x(0.5,dir*16)))\n'
+        'draw_text(%s+1,%s+1,%s)\n'
+        'draw_set_color(merge_color(%s,c_white,0.5-lengthdir_x(0.5,dir*16)))\n'
+        'draw_text(%s,%s,%s)\n'
+    ) % (color, x, y, text, color, x, y, text)
+
+
+def _shadow_text_scaled(color, x, y, text, scale):
+    """GML for a two-pass shadowed draw_text_transformed, in the page's colours."""
+    return (
+        'draw_set_color(merge_color(%s,c_white,0.5+lengthdir_x(0.5,dir*16)))\n'
+        'draw_text_transformed(%s+1,%s+1,%s,%s,1,0)\n'
+        'draw_set_color(merge_color(%s,c_white,0.5-lengthdir_x(0.5,dir*16)))\n'
+        'draw_text_transformed(%s,%s,%s,%s,1,0)\n'
+    ) % (color, x, y, text, scale, color, x, y, text, scale)
+
+
+def _editor_gml():
+    """Draw the binding editor inside the Controls page's surface."""
+    out = []
+    # title: the page's heading and the preset being edited
+    out.append(
+        'draw_set_font(fntMenu)\n'
+        'draw_set_halign(fa_center)\n'
+        'draw_set_valign(fa_center)\n'
+        'edtitle=string_upper(prompt("editlabel"))+" - "+string_upper(prompt("name"))\n'
+        'edtw=string_width(edtitle)\n'
+        'edts=1\n'
+        'if edtw>460 edts=460/edtw\n'
+        'draw_set_color(merge_color(c_orange,c_white,0.5+lengthdir_x(0.5,dir*16)))\n'
+        'draw_text_transformed(room_width/2+1,37,edtitle,edts,1,0)\n'
+        'draw_set_color(merge_color(c_orange,c_white,0.5-lengthdir_x(0.5,dir*16)))\n'
+        'draw_text_transformed(room_width/2,36,edtitle,edts,1,0)\n'
+    )
+    # column headings
+    out.append(
+        'draw_set_font(fntScore)\n'
+        'draw_set_halign(fa_left)\n'
+        'draw_set_color(c_white)\n'
+        'draw_text(14,58,string_upper(prompt("acthead")))\n'
+        'draw_set_halign(fa_center)\n'
+        'draw_text(335,58,string_upper(prompt("btnhead")))\n'
+    )
+    # action list, with the selected action highlighted and its current bindings at the right
+    for i, action in enumerate(_ACTIONS):
+        y = 76 + i * 16
+        out.append(
+            'if edact=%d {\n'
+            'draw_set_alpha(0.3)\n'
+            'draw_set_color(c_orange)\n'
+            'draw_rectangle(8,%d,202,%d,0)\n'
+            'draw_set_alpha(1)\n'
+            'draw_set_color(c_yellow)\n'
+            '} else draw_set_color(c_white)\n'
+            'draw_set_halign(fa_left)\n'
+            'draw_text(14,%d,prompt("%s"))\n'
+            'draw_set_halign(fa_right)\n'
+            'draw_set_color(c_lime)\n'
+            'draw_text(198,%d,bind_label(%d))\n'
+            % (i, y - 7, y + 7, y, action, y, i)
+        )
+    # 4 x 3 button grid: dim boxes, lime when bound, yellow box around the cursor
+    out.append(
+        'i=0\n'
+        'repeat (12) {\n'
+        'bx=210+((i mod 4)*63)\n'
+        'by=76+((i div 4)*42)\n'
+        'edon=bind_has(edact,i)\n'
+        'if edon=1 {\n'
+        'draw_set_alpha(0.32)\n'
+        'draw_set_color(c_lime)\n'
+        '} else {\n'
+        'draw_set_alpha(0.18)\n'
+        'draw_set_color(c_white)\n'
+        '}\n'
+        'draw_rectangle(bx,by,bx+60,by+38,0)\n'
+        'draw_set_alpha(1)\n'
+        'if i=edbtn {\n'
+        'draw_set_color(c_yellow)\n'
+        'draw_rectangle(bx-2,by-2,bx+62,by+40,1)\n'
+        '}\n'
+        'if i=edbtn draw_set_color(c_yellow) else if edon=1 draw_set_color(c_white) else draw_set_color(merge_color(c_black,c_white,0.8))\n'
+        'draw_set_halign(fa_center)\n'
+        'draw_text(bx+30,by+19,bind_button_name(i))\n'
+        'i+=1\n'
+        '}\n'
+    )
+    # two-line key hint, scaled to the page width
+    first = '%s "+prompt("toggleword")+"    %s "+prompt("clearword")+"    %s "+prompt("newpreset")' % (B.CROSS, B.SQUARE, B.TRIANGLE)
+    second = '%s "+prompt("backword")+"    "+bind_button_name(11)+" "+prompt("resetlabel")' % B.CIRCLE
+    rename_hint = 'if layout_is_custom()=1 edhint=edhint+"    ' + B.R + ' "+string_upper(prompt("renameword"))\n'
+    out.append('draw_set_halign(fa_center)\n')
+    for y, hint, extra in ((223, first, ''), (239, second, rename_hint)):
+        out.append(
+            'edhint="%s\n' % hint
+            + extra
+            + 'edhw=string_width(edhint)\n'
+            + 'edhs=1\n'
+            + 'if edhw>452 edhs=452/edhw\n'
+            + 'draw_set_color(merge_color(c_yellow,c_white,0.5+lengthdir_x(0.5,dir*16)))\n'
+            + 'draw_text_transformed(room_width/2+1,%d,edhint,edhs,1,0)\n' % (y + 1)
+            + 'draw_set_color(merge_color(c_yellow,c_white,0.5-lengthdir_x(0.5,dir*16)))\n'
+            + 'draw_text_transformed(room_width/2,%d,edhint,edhs,1,0)\n' % y
+        )
+    return ''.join(out)
+
+
+def _hint_line(y, text):
+    """GML for a fitting, shadowed hint line centered at y."""
+    return (
+        'hintstr=%s\n'
+        'hintw=string_width(hintstr)\n'
+        'hintsc=1\n'
+        'if hintw>452 hintsc=452/hintw\n'
+        'draw_set_color(merge_color(c_yellow,c_white,0.5+lengthdir_x(0.5,dir*16)))\n'
+        'draw_text_transformed(room_width/2+1,%d,hintstr,hintsc,1,0)\n'
+        'draw_set_color(merge_color(c_yellow,c_white,0.5-lengthdir_x(0.5,dir*16)))\n'
+        'draw_text_transformed(room_width/2,%d,hintstr,hintsc,1,0)\n'
+        % (text, y + 1, y)
+    )
+
+
 def _page(t):
-    t=t[:t.index('if global.xbox=1 {')]+t[t.index('if keyboard_check_pressed(ord(global.leftkey))'):t.index('upkey=global.upkey')]+t[t.index('surface_set_target(global.surf1)'):]
-    a,b=t.split('draw_set_color(merge_color(c_orange,c_white,0.5+lengthdir_x(0.5,dir*16)))\n',1);t=a.replace('room_height*0.28-i*0.5','40-i*0.5')      # the old title, higher up
-    two='draw_set_color(merge_color(%s,c_white,0.5+lengthdir_x(0.5,dir*16)))\ndraw_text(%s+1,%s+1,%s)\ndraw_set_color(merge_color(%s,c_white,0.5-lengthdir_x(0.5,dir*16)))\ndraw_text(%s,%s,%s)\n'
-    text=lambda col,x,y,s:two%(col,x,y,s,col,x,y,s)
-    t+='i=0\nrepeat (6+lengthdir_x(5,dir*10)) {\ndraw_set_color(merge_color(c_fuchsia,c_white,i*0.085))\ndraw_text(room_width/2+i,68,"< "+prompt("name")+" >")\ni+=1\n}\ndraw_set_font(fntScore)\n'      # like the chosen line of the title menu
-    for n,(_,say) in enumerate(_ROWS):t+='rowkey[%d]=%s\n'%(n,say.replace('prompt(','string_upper(prompt(').replace('")','"))'))
-    t+='i=0\nrepeat (%d) {\nrowx=22+(i div 6)*246\nrowy=100+(i mod 6)*19\ndraw_set_halign(fa_left)\n'%len(_ROWS)+text('c_orange','rowx','rowy','rowname[i]')+'draw_set_halign(fa_right)\n'+text('c_lime','rowx+190','rowy','rowkey[i]')+'i+=1\n}\ndraw_set_halign(fa_center)\n'
-    return t+text('c_yellow','room_width/2','228','"%s AIM ASSIST "+string_upper(prompt("assist"))+"    %s BACK"'%(B.CROSS,B.CIRCLE))+'surface_reset_target()\n'
+    """Replace objShowControls' original step-drawn page with the one-page Controls screen."""
+    # keep the key forwarding at the top and the no-keyboard-setup path
+    pre = (
+        'if delask>0 delask-=1\n'
+        + t[:t.index('if global.xbox=1 {')]
+        + t[t.index('if keyboard_check_pressed(ord(global.leftkey))'):t.index('upkey=global.upkey')]
+    )
+    # keep the surface setup, then replace the old title and rows
+    old = t[t.index('surface_set_target(global.surf1)'):].split(
+        'draw_set_color(merge_color(c_orange,c_white,0.5+lengthdir_x(0.5,dir*16)))\n', 1
+    )[0]
+    setup = old[:old.index('texts=7+')]
+    main = old[old.index('texts=7+'):].replace('room_height*0.28-i*0.5', '40-i*0.5')      # the old title, higher up
+    # layout selector, like the chosen line of the title menu
+    main += (
+        'i=0\n'
+        'repeat (6+lengthdir_x(5,dir*10)) {\n'
+        'draw_set_color(merge_color(c_fuchsia,c_white,i*0.085))\n'
+        'draw_text(room_width/2+i,68,"< "+prompt("name")+" >")\n'
+        'i+=1\n'
+        '}\n'
+        'draw_set_font(fntScore)\n'
+    )
+    for n, (_, value) in enumerate(_ROWS):
+        main += 'rowkey[%d]=%s\n' % (n, value.replace('prompt(', 'string_upper(prompt(').replace('")', '"))'))
+    main += (
+        'i=0\n'
+        'repeat (%d) {\n'
+        'rowx=22+(i div 6)*246\n'
+        'rowy=100+(i mod 6)*19\n'
+        'rowsw=string_width(string_upper(rowname[i]))\n'
+        'rowallow=176-string_width(rowkey[i])\n'
+        'if rowsw>rowallow and rowsw>0 rowsc=rowallow/rowsw else rowsc=1\n'
+        'draw_set_halign(fa_left)\n' % len(_ROWS)
+        + _shadow_text_scaled('c_orange', 'rowx', 'rowy', 'string_upper(rowname[i])', 'rowsc')
+        + 'draw_set_halign(fa_right)\n'
+        + _shadow_text('c_lime', 'rowx+190', 'rowy', 'rowkey[i]')
+        + 'i+=1\n'
+        '}\n'
+        'draw_set_halign(fa_center)\n'
+    )
+    first = (
+        '"' + B.SQUARE + ' "+string_upper(prompt("editlabel"))+"    '
+        + B.TRIANGLE + ' "+string_upper(prompt("newpreset"))'
+    )
+    second = (
+        '"' + B.CROSS + ' "+string_upper(prompt("assistlabel"))+" "+string_upper(prompt("assist"))+"    '
+        + B.CIRCLE + ' "+string_upper(prompt("backword"))'
+    )
+    main += (
+        'hintstr=' + first + '\n'
+        + 'if layout_is_custom()=1 hintstr=hintstr+"    ' + B.R + ' "+string_upper(prompt("renameword"))\n'
+        + _hint_line(224, 'hintstr')
+        + 'hintstr=' + second + '\n'
+        + 'if layout_is_custom()=1 hintstr=hintstr+"    SELECT "+string_upper(prompt("deleteword"))\n'
+        + 'if delask>0 hintstr=string_upper(prompt("deleteconfirm"))\n'
+        + _hint_line(240, 'hintstr')
+    )
+    return pre + setup + 'if edopen=0 {\n' + main + '} else {\n' + _editor_gml() + '}\nsurface_reset_target()\n'
+
+
 CHANGES[('objShowControls',(3,'0'))]=_page
-CHANGES[('objShowControls',(8,'0'))]=every(('view_yview[0]+44,view_xview[0]+view_wview[0],view_yview[0]+view_hview[0]-43','view_yview[0],view_xview[0]+view_wview[0],view_yview[0]+view_hview[0]'),('draw_rectangle(0,0,room_width,44,0)','draw_rectangle(-1,-1,room_width+1,15,0)'),('draw_rectangle(0,room_height,room_width,room_height-44,0)','draw_rectangle(-1,room_height+1,room_width+1,room_height-15,0)'))      # bars as on the title menu
-CHANGES[('objShowControls',(9,'68'))]=lambda t:_KEYS+'layout_set(layout_now()+2,layout_assist())'      # Modern, Classic, D-Pad
-CHANGES[('objShowControls',(9,'65'))]=lambda t:_KEYS+'layout_set(layout_now()+1,layout_assist())'
-CHANGES[('objShowControls',(9,'13'))]=lambda t:_KEYS+'layout_set(layout_now(),1-layout_assist())'
+# The page has no 44 px bands like the old layout picker: it uses the title menu's narrow bands, and hides
+# the character in the middle while the button grid is open.
+CHANGES[('objShowControls',(8,'0'))]=every(
+    ('view_yview[0]+44,view_xview[0]+view_wview[0],view_yview[0]+view_hview[0]-43','view_yview[0],view_xview[0]+view_wview[0],view_yview[0]+view_hview[0]'),
+    ('draw_rectangle(0,0,room_width,44,0)','draw_rectangle(-1,-1,room_width+1,15,0)'),
+    ('draw_rectangle(0,room_height,room_width,room_height-44,0)','draw_rectangle(-1,room_height+1,room_width+1,room_height-15,0)'),
+    ('draw_sprite_ext(sprite_index,image_index,room_width/2,room_height/2,1,image_yscale,mapdir,c_white,1)','if edopen=0 draw_sprite_ext(sprite_index,image_index,room_width/2,room_height/2,1,image_yscale,mapdir,c_white,1)'))
+CHANGES[('objShowControls',(9,'68'))]=lambda t:_KEYS+'delask=0\nif edopen=1 {edbtn=(edbtn+1) mod 12} else {layout_step(1)}'
+CHANGES[('objShowControls',(9,'65'))]=lambda t:_KEYS+'delask=0\nif edopen=1 {edbtn=(edbtn+11) mod 12} else {layout_step(-1)}'
+CHANGES[('objShowControls',(9,'13'))]=lambda t:_KEYS+'delask=0\nif edopen=1 {bind_toggle(edact,edbtn)} else {layout_set(layout_now(),1-layout_assist())}'
+CHANGES[('objShowControls',(9,'27'))]=lambda t:'if fade=1 exit\nif edit=1 or global.xbox=1 exit\nif edopen=1 {\nif wait>0 exit\nwait=2\nedopen=0\ndelask=0\n} else {\nrestart=1\nfade=1\n}\n'
 CHANGES[('objShowControls',(9,'1'))]=lambda t:'exit'             # no key setup on the PSP
 def _then(key, fn):
     prev = CHANGES.get(key, lambda t: t); CHANGES[key] = lambda t: fn(prev(t))
@@ -134,6 +321,64 @@ def _crisp_house(t):
         t = t.replace(a, b)
     return t
 _then(('objEffectorHouse',(8,'0')), _crisp_house)
+
+
+def _editor_up(t):
+    return 'if fade=1 exit\nif edopen=0 exit\nif wait>0 exit\nwait=2\nif edact>0 edact-=1 else edact=8\n'
+
+
+def _editor_down(t):
+    return 'if fade=1 exit\nif edopen=0 exit\nif wait>0 exit\nwait=2\nif edact<8 edact+=1 else edact=0\n'
+
+
+def _editor_square(t):
+    return (
+        'if fade=1 exit\n'
+        'if wait>0 exit\n'
+        'wait=2\n'
+        'delask=0\n'
+        'if edopen=1 {\n'
+        'bind_clear(edact)\n'
+        '} else {\n'
+        'edopen=1\n'
+        'edact=0\n'
+        'edbtn=0\n'
+        '}\n'
+    )
+
+
+def _editor_select(t):
+    return (
+        'if fade=1 exit\n'
+        'if wait>0 exit\n'
+        'wait=3\n'
+        'if edopen=1 {\n'
+        'bind_reset()\n'
+        'delask=0\n'
+        '} else if layout_is_custom()=1 {\n'
+        'if delask>0 {\n'
+        'bind_deletepreset()\n'
+        'delask=0\n'
+        '} else delask=180\n'
+        '}\n'
+    )
+
+
+def _editor_new_preset(t):
+    return 'if fade=1 exit\nif wait>0 exit\nwait=2\ndelask=0\nif bind_newpreset()>=0 { bind_rename() }\n'
+
+
+_RENAME = 'if fade=1 exit\nif wait>0 exit\nwait=3\ndelask=0\nif layout_is_custom()=1 { bind_rename() }\n'
+
+EXTRA_EVENTS={'objShowControls':{
+    (9,'87'): _editor_up(''),
+    (9,'83'): _editor_down(''),
+    (9,'71'): _editor_square(''),
+    (9,'82'): _editor_select(''),
+    (9,'84'): _editor_new_preset(''),
+    (9,'69'): _RENAME,
+    (9,'81'): _RENAME,
+}}
 # music fades: this version of the source adds a hundredth of the asked volume instead of multiplying (the line for its older sound library, still there as a comment, multiplies)
 CHANGES[('script','sxeasy_setVolume')]=once('audio_sound_gain(global.currentsong,(argument0/100)+global.mvol,0)','audio_sound_gain(global.currentsong,argument0*global.mvol,0)')
 # with fades that work, a Restart from the pause menu kept the pause's half volume for the whole floor: the menu goes in the middle of a step, before it could turn the music up again
@@ -285,6 +530,9 @@ class Project:
                     for c in reversed(conds):st=('if',c,st,None)
                     conds=[];b.append(st)
                 o['ev'][k]=u=Unit('event','%s_%d_%s'%(n,k[0],k[1]),('block',b),n,k);p.units.append(u)
+            for (et,en),code in EXTRA_EVENTS.get(n,{}).items():
+                k=(et,str(en));st=p.parse((n,k,0),code)
+                o['ev'][k]=u=Unit('event','%s_%d_%s'%(n,k[0],k[1]),('block',[st]),n,k);p.units.append(u)
         for n in p.res['room']:
             r=ET.parse(p.room_files[n]).getroot();R=p.rooms[n]=dict(ins=[],code=None,w=int(r.findtext('width')),h=int(r.findtext('height')))
             if (r.findtext('code') or '').strip():R['code']=Unit('room',n,p.parse(('room',n),r.findtext('code')));p.units.append(R['code'])

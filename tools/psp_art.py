@@ -4,7 +4,7 @@ try:
     import numpy as np
     from PIL import Image,ImageDraw
 except ImportError:pass                                                   # the translator only needs the character codes
-CROSS,CIRCLE,SQUARE,TRIANGLE,L,R,UP,DOWN,LEFT,NUB,PAD,NUP,NDOWN,NLEFT='\1\2\3\4\5\6\7\x08\x0e\x0f\x10\x11\x12\x13'     # character codes the game's text never uses
+CROSS,CIRCLE,SQUARE,TRIANGLE,L,R,UP,DOWN,LEFT,RIGHT,NUB,PAD,NUP,NDOWN,NLEFT='\1\2\3\4\5\6\7\x08\x0e\x14\x0f\x10\x11\x12\x13'     # character codes the game's text never uses
 FONTS={'fntScore':(13,11,15,1),'fntScoreUpdate':(13,11,15,1),'fntMenu':(17,15,20,1)}                              # round button size, shoulder button height, bottom row, gap
 def disc(n,kind):
     a=np.zeros((n,n),bool);c=(n-1)/2;y,x=np.mgrid[:n,:n];a[(x-c)**2+(y-c)**2<=(n/2)**2-.3]=1
@@ -35,7 +35,7 @@ def cross(n,k):
     c=n//2;b=np.zeros((n,n),bool)                                                                         # the arrow: a head a little wider than the arm, and a short shaft
     for i in range(s+1):b[i,c-i:c+i+1]=1
     b[s+1:c+2,c-t//4:c+t//4+1]=1
-    a[{UP:b,DOWN:b[::-1],LEFT:b.T}[k]]=255;return a
+    a[{UP:b,DOWN:b[::-1],LEFT:b.T,RIGHT:b.T[::-1]}[k]]=255;return a
 def nub(n,k):
     c=(n-1)/2;y,x=np.mgrid[:n,:n];d=(x-c)**2+(y-c)**2;a=np.where(d<=(n/2)**2-.3,95,0).astype(np.uint8)       # the stick: a dim round with a bright cap; pushed: with the arrow of the D-pad
     if k==NUB:a[d<=(n/2-2.6)**2]=255;return a
@@ -44,7 +44,7 @@ def icons(font):
     n,h,bottom,gap=FONTS[font]
     for k in(CROSS,CIRCLE,SQUARE,TRIANGLE):yield k,disc(n,k),bottom-n
     for k in(L,R):yield k,shoulder(h,k),bottom-h-(n-h)//2
-    for k in(UP,DOWN,LEFT,PAD):yield k,cross(n,k),bottom-n
+    for k in(UP,DOWN,LEFT,RIGHT,PAD):yield k,cross(n,k),bottom-n
     for k in(NUB,NUP,NDOWN,NLEFT):yield k,nub(n,k),bottom-n
 def font(name,a,glyphs):
     """a: RGBA atlas, glyphs: list of (character,x,y,w,h,shift,offset). Adds rows of buttons below the atlas; glyphs stay as high as the font, so no text moves."""
@@ -83,7 +83,7 @@ if __name__=='__main__':
     q=Image.fromarray(logo()).resize((1200,234),0);im.paste(q,(0,0),q);y=250
     for n in FONTS:
         r=E.parse(f'{G}/fonts/{n}.font.gmx').getroot();a=np.array(Image.open(f'{G}/fonts/'+r.findtext('image')).convert('RGBA'));g=[tuple(int(x.get(k)) for k in('character','x','y','w','h','shift','offset')) for x in r.iter('glyph')]
-        a,g=font(n,a,g);m={x[0]:x for x in g};t='PRESS '+CROSS+CIRCLE+SQUARE+TRIANGLE+' '+L+' '+R+' '+UP+DOWN+LEFT+' '+NUB+PAD+NUP+NDOWN+NLEFT+' TO';x=4
+        a,g=font(n,a,g);m={x[0]:x for x in g};t='PRESS '+CROSS+CIRCLE+SQUARE+TRIANGLE+' '+L+' '+R+' '+UP+DOWN+LEFT+RIGHT+' '+NUB+PAD+NUP+NDOWN+NLEFT+' TO';x=4
         for c in t:
             _,gx,gy,gw,gh,sh,of=m[ord(c)];b=Image.fromarray(a[gy:gy+gh,gx:gx+gw]);b=b.resize((gw*4,gh*4),0);im.paste(b,(x+of*4,y),b);x+=sh*4
         y+=100
