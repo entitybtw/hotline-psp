@@ -209,18 +209,24 @@ static int onExit(int, int, void*) {
   quit = true;
   return 0;
 }
-// Going to sleep and waking. "Resume complete" may come only with the next event, minutes later, so the first event of
-// waking counts, and the later one must not count again. Should all of them get lost, the clock on the wall tells: it
-// goes on while the PSP sleeps
+// Going to sleep and waking. The power callback reports the state bits: POWER_SWITCH is the manual power switch,
+// SUSPENDING/STANDBY sleep (manual or automatic), RESUMING/RESUME_COMPLETE wake. AC, battery and HOLD events must not
+// wake us. "Resume complete" may come only with a later event (for example together with a new POWER_SWITCH), so sleep
+// bits are checked before it, and RESUMING counts as soon as it arrives. Should all wake events get lost, slept() (the
+// calendar clock) covers it.
 static volatile bool woke, tired;
 static int onPower(int, int info, void*) {
-  if (info & (PSP_POWER_CB_RESUMING | PSP_POWER_CB_RESUME_COMPLETE) ||
-      !(info & (PSP_POWER_CB_SUSPENDING | PSP_POWER_CB_STANDBY))) {
+  if (info & PSP_POWER_CB_RESUMING) {
+    tired = false, woke = true;
+  } else if (info & (PSP_POWER_CB_POWER_SWITCH | PSP_POWER_CB_SUSPENDING | PSP_POWER_CB_STANDBY)) {
+    if (!tired) {
+      tired = true;
+      if (hurry >= 0)
+        sceKernelSignalSema(hurry, 1);
+    }
+  } else if (info & PSP_POWER_CB_RESUME_COMPLETE) {
     if (tired)
       tired = false, woke = true;
-  } else if (!tired) {
-    tired = true;
-    sceKernelSignalSema(hurry, 1);
   }
   return 0;
 }
@@ -236,10 +242,12 @@ static bool slept() {
   set = true;
   return s;
 }
-// every event between the wish to sleep and waking carries SUSPENDING, so this is a state: HOLD or the charger in that
-// time must not count as another wish
+// The callback thread only registers the handlers; callbacks run while it sleeps here.
 static int callbacks(SceSize, void*) {
-  scePowerRegisterCallback(0, sceKernelCreateCallback("power", (SceKernelCallbackFunction)onPower, nullptr));
+  int slot =
+      scePowerRegisterCallback(-1, sceKernelCreateCallback("power", (SceKernelCallbackFunction)onPower, nullptr));
+  if (slot < 0)
+    pspLog("power callback: %08x\n", slot);
   sceKernelRegisterExitCallback(sceKernelCreateCallback("exit", onExit, nullptr));
   sceKernelSleepThreadCB();
   return 0;
@@ -961,11 +969,11 @@ int main(int argc, char** argv) {
   if (access((home + "/fast").c_str(), F_OK) == 0)
     sceIoDevctl("kemulator:", 0x30, (void*)1, 0, nullptr, 0); // tests: PPSSPP stops waiting for the real clock
   scePowerSetClockFrequency(333, 333, 166);
+  sceIoRemove((home + "/log.txt").c_str());
+  logStart();
   SceUID th = sceKernelCreateThread("cb", callbacks, 0x11, 0x1000, PSP_THREAD_ATTR_USER, nullptr);
   if (th >= 0)
     sceKernelStartThread(th, 0, nullptr);
-  sceIoRemove((home + "/log.txt").c_str());
-  logStart();
   pspTrace = access((home + "/trace").c_str(), F_OK) == 0;
   rt_trace = pspTrace;
   rt_log = [](const char* w) {
