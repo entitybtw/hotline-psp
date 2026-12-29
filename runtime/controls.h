@@ -31,7 +31,7 @@ struct Scheme {
   int finish = 0; // R finishes a downed enemy underfoot (not with a loaded gun, not with a standing enemy this near)
   int hold = 0; // L: a tap picks up or throws, held for longer than this many steps looks ahead; the aim stays while it
                 // is down (strafe)
-  int lock = 0; // UP: a tap locks on or off, the face buttons change the target
+  int lock = 0; // UP: a tap toggles the original gamepad lock-on: nearest enemy to the cursor, hard aim
   int full = 0; // the stick steers in all directions
   int swap = 0; // the D-pad walks and the analog stick aims (the D-pad preset)
   int dead = 45, rest = 45; // the stick counts from here, and until it is back within this
@@ -303,6 +303,7 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
     lWait = lHeld = finWait = 0;
     lSent = owed = false;
     locked = nullptr;
+    G.v_enemy = -1234;
     dualWas = 0;
     dualAge = 0;
     dualOk = false;
@@ -528,39 +529,43 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
         aimAt(t);
       in.button[3] = lock;
     }
-  } else { // a tap on the lock button locks and lets go (so does a target that is off the screen: face buttons and
-           // stick did nothing any more); a face button moves on to the next enemy in its direction
-    bool there = false;
-    if (locked)
-      aims([&](Instance* i) {
-        there |= i == locked && point_distance(i->x, i->y, me->x, me->y) < 320;
-      });
-    if (!there)
-      locked = nullptr;
-    auto find = [&](float dir, float wide, Instance* not_) {
-      Instance* t = nullptr;
-      float best = 1e9f;
-      aims([&](Instance* i) {
-        float x = i->x - me->x, y = i->y - me->y, r = std::sqrt(x * x + y * y),
-              off = std::fabs(turn(std::atan2(-y, x) * 57.29578f, dir)), s = r * (1 + off / 45);
-        if (i != not_ && r < 280 && off <= wide && s < best && sees(i))
-          best = s, t = i;
-      });
-      return t;
+  } else { // the original gamepad lock-on: a tap toggles a hard lock on the enemy nearest to the cursor; walls and
+           // distance do not matter, and the game's own global.enemy moves the cursor, changes it red and plays the
+           // lock/release sounds. Other scripts may hand the lock to a new instance when the enemy changes into one.
+    auto live = [&](float id) -> Instance* {
+      if (id < 100000)
+        return nullptr;
+      auto& v = rt_group(id);
+      return !v.empty() && !v[0]->dead && v[0]->active ? v[0] : nullptr;
     };
+    locked = live(G.v_enemy);
+    if (!locked)
+      G.v_enemy = -1234;
     bool toggle = (press & (S.btnLock & ~faceMask)) || dualTap;
     if (toggle) {
       if (locked)
-        locked = nullptr;
+        locked = nullptr, G.v_enemy = -1234;
       else {
-        locked = find(dualTap ? dualAim : aim, 180, nullptr);
-        if (!locked && dualTap)
+        float factor = in.key[16] ? 1.8f : 1.0f;
+        float vw = R.view_wview[0] > 0 ? R.view_wview[0] : CANVAS_W;
+        float vh = R.view_hview[0] > 0 ? R.view_hview[0] : CANVAS_H;
+        float cx = me->x + (in.mx - DISPLAY_W * 0.5f) * vw / DISPLAY_W * factor;
+        float cy = me->y + (in.my - DISPLAY_H * 0.5f) * vh / DISPLAY_H * factor;
+        Instance* t = nullptr;
+        float best = 1e30f;
+        aims([&](Instance* i) {
+          float x = i->x - cx, y = i->y - cy, d = x * x + y * y;
+          if (d < best)
+            best = d, t = i;
+        });
+        if (t)
+          locked = t, G.v_enemy = (float)t->id;
+        else if (dualTap)
           aim = dualAim;
       }
-    } else if (locked && face && (press & (faceMask & ~S.btnLock)))
-      if (Instance* t = find(want, 50, nullptr))
-        locked = t;
-    if (locked && !lockAim) {
+    }
+    if (locked) {
+      G.v_enemy = (float)locked->id;
       aimAt(locked);
       shown = aim = std::atan2(me->y - locked->y, locked->x - me->x) * 57.29578f;
     }

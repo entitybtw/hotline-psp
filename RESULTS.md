@@ -587,3 +587,15 @@ The change above only made the calculations faster. The PSP model and PPSSPP do 
 - On the 1600-step, four-room model recording with two pause/resume cycles per room, the fitted GE cost of the 79 pause frames fell from 7.59 to 5.49 ms on average and from 8.10 to 5.99 ms peak (`COUNT=1 ./build_psp.sh`, `tools/gefit.py`). The first pause frame fell from 5.98 to 3.87 ms; that frame also carries the GE snapshot copy, so the extra headroom keeps the opening picture inside one refresh even on real hardware.
 - Checkpoint prefetch and old-checkpoint freeing (`readyStep`) now pause while the pause room is open; they resume in gameplay and cannot add checkpoint copies or frees to the pause menu's frames.
 - Verification: `./check_translation.sh data/gmx 2` 9628 runs, 0 differ; `python3 tests/data.py data right`; `tests/lifts.py` 4 lifts, 0 failed; Metro replay 0 of 207 checksums differ; `./check_pictures.sh 5` 164 pictures of 44 rooms pass (the `rmTrainstationDownstairs` pause frames' difference from the Mac went from 0.2% to 0.0%); `./check_pads.sh 6` and `SMALL=1 ./check_pads.sh 6` both 20/20 button scripts pass; the UBSan/ASan checker ran pause/resume cycles in `rmTutorial` with no diagnostics.
+
+### Original gamepad lock-on (2026-12-29)
+
+- The Modern/D-Pad lock button now follows the original game's gamepad lock-on instead of the earlier assisted/limited version:
+  - a tap toggles a hard lock;
+  - acquisition takes the enemy nearest to the cursor point (`player + cursor offset`, including the original look-ahead factor), with no distance limit, no cone and no line-of-sight/wall check;
+  - while locked the aim follows the target at any distance/off-screen until the target is gone or the button is tapped again, like the original `global.enemy`;
+  - there is no D-pad target switching while locked (the original does not switch targets);
+  - the lock owns the game's `global.enemy`, so the original red cursor and `sndLock`/`sndRelease` effects now play; enemy scripts that hand the lock to a new instance are followed through `global.enemy`, and leaving play/pausing clears it;
+  - our expanded target coverage (SWAT, prisoners, fat men while hittable, and the biker's extra enemies) is kept.
+- Updated `tests/expect/modern.txt`, `dpad.txt` and `fight.txt` for the intended lock behavior; the other button scripts produce the same states.
+- Verification: focused Mac script checks nearest-cursor lock, cursor position, `sndLock`/`sndRelease` and unlock; `./check_pads.sh 6` 20/20 and `SMALL=1 ./check_pads.sh 6` 20/20; `./check_translation.sh data/gmx 2` 9628 runs 0 differ; `python3 tests/data.py data right`; `tests/lifts.py` 4 lifts 0 failed; Metro replay 0 of 207 checksums differ; `./check_pictures.sh 5` 164 pictures of 44 rooms pass.
