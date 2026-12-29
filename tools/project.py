@@ -497,6 +497,21 @@ CHANGES[('script','scrDialogueGetAnswers')]=once('message=2','messages=2')
 CHANGES[('objFinalDialogue',(8,'0'))]=every(('draw_sprite_ext(sprCursor,global.dir*0.2,mousex+1,mousey+1,1,1,0,c_black,0.5)',''),('draw_sprite_ext(sprCursor,global.dir*0.2,mousex,mousey,1,1,0,c_white,1)',''))
 # the secret sewer is entered with the mask on and has no French text: with Phil's mask the talk was an empty box with a telephone (a flaw of the original). English there
 CHANGES[('script','scrGetMessage')]=(lambda f:lambda t:once('global.maskon=1 {','global.maskon=1 and room!=rmSecretSewer {')(f(t)))(CHANGES[('script','scrGetMessage')])
+# A fade to black that ends in a Draw event left its room without drawing itself: the whole room flashed up for one picture. The branch that leaves now draws the fade's own rectangle once more, all black, in the same place: what the game draws over a fade (the player on the stairs, a date) stays over it.
+# objEffector (it leaves from its Step event) and objDevolver (it draws after that branch) end in black already
+def _fade_end(t):
+    m=re.search(r'\bif\s*\(?\s*(?:end)?fade\s*(?:==?\s*1\s*)?\)?\s*\{\s*if\s*\(?\s*(?:c_)?amount\s*>\s*0\s*\)?\s*\{',t); assert m,'no fade to black'
+    i=m.end(); depth=1
+    while depth: depth+={'{':1,'}':-1}.get(t[i],0); i+=1
+    r=re.search(r'draw_rectangle_color\(((?:[^,()]+,){4})[^()]*\)',t[m.end():i]); e=re.match(r'\s*else\s*\{',t[i:]); assert e,'the fade has no end'
+    if r: black='draw_set_blend_mode(bm_subtract)\ndraw_rectangle_color('+r.group(1)+'c_white,c_white,c_white,c_white,0)\ndraw_set_blend_mode(bm_normal)\n'
+    else: assert 'scrMainMenuFadingDraw(' in t[m.end():i]; black='scrMainMenuFadingDraw(c_white,c_white,c_white,c_white);\n'
+    i+=e.end(); return t[:i]+'\n'+black+t[i:]
+for _k in [(o,(8,'0')) for o in 'objBandCredits objBikeEnding objCredits objEffectorHouse objEffectorInstant objHospitalTitle objHospitalTransition objInterlude objLevelSelect objLevelTitle objMCLevelTitle objMaskUnlock objPartTitle objPause objPauseUpdated objScoreDetails objScoreStats objShowControls objSteamQuestion objTitle objTitleUpdated objWeaponUnlock'.split()]+[('objDizzy',(8,'64')),('objEffectorHospital',(8,'64'))]:
+    CHANGES[_k]=(lambda f:lambda t:_fade_end(f(t)))(CHANGES.get(_k,lambda t:t))
+# the darkness of the night rooms ended a few points inside the picture when the view tilts, and a strip of wall stood there in full light. 512 x 304 leaves 16 points on every side of the 480 x 270
+for _o,_e,_s in (('objTutorialLight','0','500,288'),('objTutorialLight','3','432,288'),('objLightingEngine','0','500,272'),('objSequence12Light','0','500,288')):
+    _k=(_o,(int(_e),'0')); CHANGES[_k]=(lambda f,a:lambda t:once('surface_create('+a+')','surface_create(512,304)')(f(t)))(CHANGES.get(_k,lambda t:t),_s)
 class Unit:
     def __init__(s,kind,name,ast,obj=None,ev=None):s.kind,s.name,s.ast,s.obj,s.ev=kind,name,ast,obj,ev
 class Project:
