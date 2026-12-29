@@ -167,10 +167,12 @@ static void reap(bool all) {
   size_t k = 0;
   for (auto& l : late)
     if (all || frames - l.frame >= 3) {
-      if (l.mem >= 0)
+      if (l.mem == VID)
+        freeTiles[VID].push_back((uint16_t*)l.p); // video memory: nothing to allocate again
+      else if (l.mem >= 0 && (int)freeTiles[l.mem].size() < (l.mem == FULL ? 4 : 8))
         freeTiles[l.mem].push_back((uint16_t*)l.p);
       else
-        free(l.p);
+        free(l.p), gs.tileMem -= l.mem >= 0;
     } else
       late[k++] = l;
   late.resize(k);
@@ -189,6 +191,7 @@ static int LISTW =
     40 * 1024; // words in a drawing list. The credits need 137 KB; with memory to spare the list is bigger
 static uint8_t* arena;
 static int arenaSize, nSheets, nHint;
+static bool artAll; // the whole unpacked set fits; then spare time may load every sheet ahead of time
 static const uint16_t* hints;
 struct Art {
   uint8_t* px;
@@ -228,12 +231,13 @@ static bool artMake() {
     all += sizeOf(sheets[i]);
   if (!(art = (Art*)calloc(nSheets + 1, sizeof(Art))))
     return false;
+  const int want = smallMemory ? 3 << 20 : std::min(all, 12 << 20);
   if (!smallMemory || !artTake(true))
-    for (arenaSize = smallMemory ? 3 << 20 : all; !(arena = (uint8_t*)memalign(64, arenaSize));
-         arenaSize = arenaSize / 2 & ~63)
+    for (arenaSize = want; !(arena = (uint8_t*)memalign(64, arenaSize)); arenaSize = arenaSize / 2 & ~63)
       if (arenaSize < 2 << 20)
         return false;
   blocks.assign(1, {0, arenaSize, -1});
+  artAll = arenaSize >= all;
   pspLog("pictures: %d KB in %d sheets, room for %d KB unpacked%s\n", all >> 10, nSheets, arenaSize >> 10,
          artBorrowed ? " (borrowed)" : "");
   return true;
@@ -368,7 +372,7 @@ void artIdle(uint32_t us, int room) { // up to about `us` of spare time: the she
           k = -1;
         }
       }
-      if (k < 0 && !smallMemory)
+      if (k < 0 && !smallMemory && artAll)
         while (rest < nSheets && k < 0) {
           k = rest++;
           if (art[k].px)
@@ -1747,6 +1751,26 @@ void beFree(Target* t) {
     later(m.px, m.mem);
   delete s;
 }
+void beForget(Target* t) {
+  Surf* s = (Surf*)t;
+  if (!s || s == &screen)
+    return;
+  forget(s);
+  for (auto& m : s->t) {
+    later(m.px, m.mem);
+    m.px = nullptr;
+    m.mem = SMALL;
+    m.live = false;
+    m.least = m.most = 0;
+    m.fresh = false;
+    memset(m.used, 0, sizeof m.used);
+    m.rects.clear();
+  }
+  s->shape = -1;
+  s->runs.clear();
+  s->ready = false;
+  s->now = false;
+}
 int gfxGiveBack() {
   int n = 0;
   for (int k : {0, 1}) {
@@ -2241,6 +2265,12 @@ static std::vector<std::vector<Spot>> gSteps;
 static std::vector<uint16_t*> gTiles;
 static std::unordered_map<int, uint8_t*>
     gArt; // gTiles: the video memory tiles put away. gArt: the spots' pictures as 4 bit alpha
+struct Hull {
+  int n = 0;
+  float u[24], v[24];
+};
+static std::unordered_map<int, Hull> gHull; // a line round all that a spot's picture shows, one point wider for the
+                                            // smoothing: most of the square is empty
 static uint32_t gGrey[2][256] __attribute__((aligned(64))), gTint[2][2][256] __attribute__((aligned(64))),
     gSpotPal[16] __attribute__((aligned(64)));
 static Surf* gText;
@@ -2308,6 +2338,7 @@ void beGlowStop() {
   for (auto& k : gArt)
     later(k.second, -1);
   gArt.clear();
+  gHull.clear();
 }
 void beGlowStep() {
   if (!glowOn)
@@ -2320,12 +2351,6 @@ void beGlowSpot(const Spot& s) {
   if (!gSteps.empty())
     gSteps.back().push_back(s);
 }
-struct Hull {
-  int n = 0;
-  float u[24], v[24];
-};
-static std::unordered_map<int, Hull> gHull; // a line round all that a spot's picture shows, one point wider for the
-                                            // smoothing: most of the square is empty
 static void hullOf(Hull& h, const uint8_t* o, int w, int hgt) {
   struct P {
     int x, y;

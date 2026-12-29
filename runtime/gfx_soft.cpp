@@ -51,12 +51,19 @@ Target* beCreate(int w, int h) {
 void beFree(Target* t) {
   delete (Soft*)t;
 }
+void beForget(Target* t) {
+  Soft* s = (Soft*)t;
+  if (!s || s == &screen)
+    return;
+  std::fill(s->px.begin(), s->px.end(), s->clear);
+}
 int gfxGiveBack() {
   return 0;
 }
 void beAim(Target*) {
 }
 void beClear(Px c) {
+  tgt->clear = c;
   auto& p = ((Soft*)tgt)->px;
   std::fill(p.begin(), p.end(), c);
 }
