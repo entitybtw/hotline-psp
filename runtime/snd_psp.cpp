@@ -44,9 +44,10 @@ static bool open(int song, unsigned frame) {                         // frame: w
 }
 static int music(SceSize, void*) {
   int served = 0, song = -1, bad = 0, empty = 0;
+  bool firstDecode = false;
   for (;;) {
     if (ending) break;
-    if (musWant != served) { served = musWant; song = musSong; shut(); musPut = musGot = 0; bad = 0; if (song >= 0 && !open(song, testLeft && testLeft < songs[song].frames ? songs[song].frames - testLeft : 0)) { pspLog("music: cannot open %s: %s %08x\n", songs[song].name, failWhat, failCode); fails++; bad = 1; } asm volatile("" ::: "memory"); musServed = served; continue; }
+    if (musWant != served) { served = musWant; song = musSong; if (pspTrace) pspLog("music: switch to %s (song %d, want %d)\n", song >= 0 && song < (int)songs.size() ? songs[song].name : "-", song, served); shut(); musPut = musGot = 0; bad = 0; if (song >= 0 && !open(song, testLeft && testLeft < songs[song].frames ? songs[song].frames - testLeft : 0)) { pspLog("music: cannot open %s: %s %08x\n", songs[song].name, failWhat, failCode); fails++; bad = 1; } else firstDecode = true; if (pspTrace) pspLog("music: switch done song %d bad %d\n", song, bad); asm volatile("" ::: "memory"); musServed = served; continue; }
     if (woke) { woke = false; if (song >= 0) bad = std::max(bad, 1); }
     if (song >= 0 && bad) {                                          // the card needs a moment after sleep
       if (bad > 100) { pspLog("music: giving up on %s: %s %08x\n", songs[song].name, failWhat, failCode); song = -1; continue; } unsigned f = bad > 50 ? 0 : at / 1152; if (bad == 25) { shut(); int a = sceMp3TermResource(), b = sceMp3InitResource(); pspLog("music: decoder started anew: %08x %08x\n", a, b); } sceKernelDelayThread(100000); if (musWant != served) continue; if (open(song, f)) { pspLog("music: %s again after %d tries (%s %08x)\n", songs[song].name, bad, failWhat, failCode); bad = 0; } else bad++; continue;
@@ -54,6 +55,7 @@ static int music(SceSize, void*) {
     if (song < 0 || MUS_RING - (musPut - musGot) < 1152 * 2) { sceKernelDelayThread(5000); continue; }
     SceShort16* d = nullptr; int n = -1; if (feed() && (n = sceMp3Decode(mp3, &d)) < 0) failed("decode", n); const unsigned end = DELAY + songs[song].samples;
     if (n < 0 && (unsigned)n != 0x80671402u) { fails++; bad = 1; continue; }
+    if (n > 0 && firstDecode) { firstDecode = false; if (pspTrace) pspLog("music: first decode %s: %d bytes\n", songs[song].name, n); }
     if (n > 0) empty = 0; else if (++empty > 1) { failed("nothing decoded", n); fails++; empty = 0; bad = 1; continue; }
     if (n <= 0 || at >= end) { loops++; if (from || sceMp3ResetPlayPosition(mp3) < 0) { if (!open(song, 0)) bad = 1; } at = 0; continue; }      // from the start again
     int c = n / 4; for (int i = 0; i < c; i++, at++) if (at >= DELAY && at < end) { uint32_t w = musPut & (MUS_RING - 1); musRing[w * 2] = d[i * 2]; musRing[w * 2 + 1] = d[i * 2 + 1]; asm volatile("" ::: "memory"); musPut = musPut + 1; }

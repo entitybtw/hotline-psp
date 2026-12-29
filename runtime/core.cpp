@@ -83,9 +83,10 @@ static void setup() {
   for (int i = 0; i < NEVENTS; i++) { auto& e = EVENTS[i]; auto& v = evs[e.obj]; int k = e.type << 16 | e.sub; auto at = std::lower_bound(v.begin(), v.end(), k, [](const Ev& a, int b) { return a.key < b; }); if (at != v.end() && at->key == k) at->fn = e.fn; else v.insert(at, {k, e.fn}); int c = commonAt(e.type, e.sub); if (c >= 0) common[c][e.obj] = e.fn; }
 }
 void (*rt_profile)(int obj, int type, bool enter); void (*rt_event_hook)(Instance*, int, int);                                       // tests record events instead of running them
+bool rt_trace; uint32_t rt_lastObj, rt_lastEv;
 bool rt_event(Instance* s, Instance* o, int type, int sub) {
   if (rt_event_hook) { rt_event_hook(s, type, sub); return true; }
-  Fn fn = nullptr; int c = commonAt(type, sub), ob = (int)s->object_index;
+  Fn fn = nullptr; int c = commonAt(type, sub), ob = (int)s->object_index; if (rt_trace) rt_lastObj = (uint32_t)ob, rt_lastEv = (uint32_t)(type << 8 | sub);
   if (c >= 0) fn = common[c][ob]; else { auto& v = evs[ob]; int k = type << 16 | sub; auto at = std::lower_bound(v.begin(), v.end(), k, [](const Ev& a, int b) { return a.key < b; }); if (at != v.end() && at->key == k) fn = at->fn; }
   if (!fn) return false; if (rt_profile) rt_profile((int)s->object_index, type, true); fn(s, o); if (rt_profile) rt_profile(0, 0, false); return true;
 }

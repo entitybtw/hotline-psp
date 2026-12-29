@@ -267,7 +267,7 @@ static bool cellsOf(Surf& f, int l, int tp, int r, int b, int wide, int high) { 
   } } return true;
 }
 template <class F> static int around(const Cell& c, F put) {          // hands out the corners of quads that fill the cell, returns how many quads
-  short p[2 * 128 + 8][2]; int n = 0; auto is = [](int x, int y) { return corners[y >> 2][x >> 8] >> (x >> 3 & 31) & 1; }; auto add = [&](int x, int y) { p[n][0] = (short)x; p[n++][1] = (short)y; };
+  short p[600][2]; int n = 0; auto is = [](int x, int y) { return corners[y >> 2][x >> 8] >> (x >> 3 & 31) & 1; }; auto add = [&](int x, int y) { p[n][0] = (short)x; p[n++][1] = (short)y; };
   add(c.x0, c.y0); if (!(c.y0 & 3)) for (int x = (c.x0 & ~7) + 8; x < c.x1; x += 8) if (is(x, c.y0)) add(x, c.y0); add(c.x1, c.y0); if (!(c.x1 & 7)) for (int y = (c.y0 & ~3) + 4; y < c.y1; y += 4) if (is(c.x1, y)) add(c.x1, y);
   add(c.x1, c.y1); if (!(c.y1 & 3)) for (int x = (c.x1 - 1) & ~7; x > c.x0; x -= 8) if (is(x, c.y1)) add(x, c.y1); add(c.x0, c.y1); if (!(c.x0 & 7)) for (int y = (c.y1 - 1) & ~3; y > c.y0; y -= 4) if (is(c.x0, y)) add(c.x0, y);
   if (n == 4) { for (auto& q : p) { if (!n--) break; put(q[0], q[1]); } return 1; }
@@ -277,7 +277,7 @@ static bool wholeSurface(Surf& f, const V& a, const V& b, const V& d) {
   flush(); if (f.shape != frames) {
     for (auto& m : f.t) if (!m.live && f.clear >> 24) return false; f.runs.clear(); if (!cellsOf(f, 0, 0, f.w, f.h, TS, 4096)) return false;
     Bare *v0 = (Bare*)(vbuf[buf] + nq * 4), *v = v0, *end = (Bare*)(vbuf[buf] + MAXQ * 4); int tile = -1; for (auto& c : cells) {
-      if (v + 140 * 4 > end) { f.runs.clear(); return false; } if (c.tile != tile || f.runs.back().second.second > IBQ - 140) { tile = c.tile; f.runs.push_back({&f.t[tile], {v, 0}}); }
+      enum { AROUND_Q = 280 }; if (v + AROUND_Q * 4 > end) { f.runs.clear(); return false; } if (c.tile != tile || f.runs.back().second.second > IBQ - AROUND_Q) { tile = c.tile; f.runs.push_back({&f.t[tile], {v, 0}}); }
       const int X = tile % f.tw * TS, Y = tile / f.tw * TS; f.runs.back().second.second += around(c, [&](int x, int y) { *v++ = {(uint16_t)((x - X) * 32), (uint16_t)((y - Y) * 32), (float)x, (float)y, 0}; });
     } nq += (int)(((char*)v - (char*)v0 + 4 * sizeof(Vert) - 1) / (4 * sizeof(Vert))); first = nq; f.shape = frames;
   }
