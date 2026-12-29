@@ -9,6 +9,7 @@ struct V {
 }; // target pixels, texture pixels, colours 0..255, alpha 0..1
 struct Target {
   int w, h;
+  Px clear = 0; // last clear colour, kept when pixel storage is released
 };
 struct Tex {
   int w = 0, h = 0;
@@ -28,6 +29,7 @@ Tex beSurface(Target*);
 Target* beScreen();
 Target* beCreate(int w, int h);
 void beFree(Target*);
+void beForget(Target*); // let go of the pixels, keep the surface (empty, clear colour)
 void beAim(Target*);
 void beClear(Px);
 int beGrab(Target*, int x, int y, int w, int h);

@@ -105,7 +105,7 @@ inline uint32_t surfaceOf(uint32_t v) {
 }
 void surfaceNames(const void* p, size_t n,
                   std::vector<uint32_t>& out); // every number in this memory that could name a surface
-void surfaceSweep(const std::vector<uint32_t>& names);
+void surfaceSweep(const std::vector<uint32_t>& names, const std::vector<uint32_t>& active);
 int surfaceCount();
 int gfxGiveBack(); // free the surfaces not named
 void drawFrame();
