@@ -2773,8 +2773,8 @@ bool gameStep(const Input& in) {
   }
   rt_sweep();
   before = in;
-  if (!pend)
-    readyStep();
+  if (!pend && (int)R.room != pauseRoomId())
+    readyStep(); // no checkpoint copies or frees while the pause menu is open: they belong to gameplay time
   settlePending();
   return pend != END;
 }

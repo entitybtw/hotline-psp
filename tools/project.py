@@ -1159,6 +1159,25 @@ CHANGES[("objPauseUpdated", (9, "27"))] = once("if blacky>=1 on=0", "on=0")
 # for one frame, showing a black flash before the room resumed. Do not run the rest of the event's random-consuming
 # drawing after the room change is scheduled, and return to the room only after the pause frame has been drawn.
 def _pause_draw(t):
+    # Two full-screen copies of the snapshot sit a fraction of a pixel apart and use the same tint. Two normal alpha
+    # layers with alpha a1 and a2 give exactly one layer with alpha 1 - (1-a1)(1-a2) = 0.96 + d*d: one full-screen
+    # draw instead of two leaves almost all of the menu's chip time free while keeping the same blended picture.
+    t = once(
+        "    myx=lengthdir_x(0.5*blur,dir*1.35)\n"
+        "    myy=lengthdir_y(0.5*blur,dir*1.35)",
+        "    myx=0\n"
+        "    myy=lengthdir_x(0.2,dir+2)",
+    )(t)
+    t = once(
+        "        draw_sprite_ext(global.sprite,0,myx,myy,lowres,lowres,0,merge_color(c_white,color1,blur*0.5),0.8+lengthdir_x(0.2,dir))\n"
+        "        draw_sprite_ext(global.sprite,0,-myx,-myy,lowres,lowres,0,merge_color(c_white,color1,blur*0.5),0.8-lengthdir_x(0.2,dir))",
+        "        draw_sprite_ext(global.sprite,0,0,0,lowres,lowres,0,merge_color(c_white,color1,blur*0.5),0.96+myy*myy)",
+    )(t)
+    t = once(
+        "        draw_sprite_ext(global.sprite,0,myx,myy,sprx,spry,0,merge_color(c_white,color1,blur*0.5),0.8+lengthdir_x(0.2,dir))\n"
+        "        draw_sprite_ext(global.sprite,0,-myx,-myy,sprx,spry,0,merge_color(c_white,color1,blur*0.5),0.8-lengthdir_x(0.2,dir))",
+        "        draw_sprite_ext(global.sprite,0,0,0,sprx,spry,0,merge_color(c_white,color1,blur*0.5),0.96+myy*myy)",
+    )(t)
     t = "_plv=0\n" + once(
         "if blacky>0 blacky-=0.05 else {\n"
         "                if sprite_exists(global.sprite) sprite_delete(global.sprite)\n"
