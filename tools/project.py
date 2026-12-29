@@ -87,6 +87,14 @@ CHANGES[('objShowControls',(9,'68'))]=lambda t:_KEYS+'layout_set(layout_now()+2,
 CHANGES[('objShowControls',(9,'65'))]=lambda t:_KEYS+'layout_set(layout_now()+1,layout_assist())'
 CHANGES[('objShowControls',(9,'13'))]=lambda t:_KEYS+'layout_set(layout_now(),1-layout_assist())'
 CHANGES[('objShowControls',(9,'1'))]=lambda t:'exit'             # no key setup on the PSP
+def _then(key, fn):
+    prev = CHANGES.get(key, lambda t: t); CHANGES[key] = lambda t: fn(prev(t))
+# the title always plays the menu track (also on the very first launch) at the saved volume; coming back from a tab keeps it running
+_then(('objTitleUpdated',(0,'0')), once('scrLoadVol();',
+    'scrLoadVol();\nif global.currentsong = 0 {sxeasy_play(working_directory + "\\HorseSteppin.mp3")} else {sxeasy_setVolume(1)}'))
+# only Start Game fades the title music out; Options -> Controls enters another room and must keep it playing
+_then(('objTitleUpdated',(8,'0')), once('if (select == 0) {\n            sxeasy_setVolume(c_amount * (1 / 180));\n        }',
+                                         'if (select == 0 && level == 0) {\n            sxeasy_setVolume(c_amount * (1 / 180));\n        }'))
 # music fades: this version of the source adds a hundredth of the asked volume instead of multiplying (the line for its older sound library, still there as a comment, multiplies)
 CHANGES[('script','sxeasy_setVolume')]=once('audio_sound_gain(global.currentsong,(argument0/100)+global.mvol,0)','audio_sound_gain(global.currentsong,argument0*global.mvol,0)')
 # with fades that work, a Restart from the pause menu kept the pause's half volume for the whole floor: the menu goes in the middle of a step, before it could turn the music up again
