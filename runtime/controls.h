@@ -18,6 +18,7 @@ struct Scheme {
   int lock = 0;                // UP: a tap locks on or off, the face buttons change the target
   int full = 0;                // the stick steers in all directions
   int swap = 0;                // the D-pad walks; the stick pushed up, down or left is the D-pad
+  int stick = 0;               // the stick aims, at any angle; the buttons that aimed walk. With swap the D-pad walks and these buttons do what the pushed stick did
   int dead = 45, rest = 45;    // the stick counts from here, and until it is back within this
   unsigned btnFire = P_R, btnPick = P_L, btnLock = P_UP, btnFinish = P_DOWN, btnLook = P_LEFT,     // custom bindings from controls.txt, saved presets or the in-game editor (one or more buttons with + or ,)
            aimL = P_SQUARE, aimR = P_CIRCLE, aimU = P_TRIANGLE, aimD = P_CROSS;
@@ -58,8 +59,8 @@ inline bool schemeBind(const char* k, const char* v) {
   return false;
 }
 inline bool schemeLine(const char* k, int v) {
-  struct { const char* n; int* p; } a[] = {{"assist", &scheme.assist}, {"nub", &scheme.nub}, {"wait", &scheme.wait}, {"snap", &scheme.snap}, {"keep", &scheme.keep}, {"finish", &scheme.finish}, {"hold", &scheme.hold}, {"lock", &scheme.lock}, {"full", &scheme.full}, {"swap", &scheme.swap}, {"dead", &scheme.dead}, {"rest", &scheme.rest}};
-  static const int MOST[] = {90, 90, 20, 180, 60, 200, 60, 1, 1, 1, 110, 110}; int n = 0; for (auto& q : a) { if (!strcmp(q.n, k)) { *q.p = std::min(std::max(v, n > 9 ? 10 : 0), MOST[n]); return true; } n++; } return false;      // never outside what works: "dead 200" made him stand still
+  struct { const char* n; int* p; } a[] = {{"assist", &scheme.assist}, {"nub", &scheme.nub}, {"wait", &scheme.wait}, {"snap", &scheme.snap}, {"keep", &scheme.keep}, {"finish", &scheme.finish}, {"hold", &scheme.hold}, {"lock", &scheme.lock}, {"full", &scheme.full}, {"swap", &scheme.swap}, {"aimstick", &scheme.stick}, {"dead", &scheme.dead}, {"rest", &scheme.rest}};
+  static const int MOST[] = {90, 90, 20, 180, 60, 200, 60, 1, 1, 1, 1, 110, 110}; int n = 0; for (auto& q : a) { if (!strcmp(q.n, k)) { *q.p = std::min(std::max(v, n > 10 ? 10 : 0), MOST[n]); return true; } n++; } return false;      // never outside what works: "dead 200" made him stand still
 }
 inline bool schemeSplit(char* line, char k[32], char v[32]) {      // "name value" or "name = value" on a line of its own; notes and empty lines are left out and do not shift the lines after them
   char* s = strncmp(line, "\xEF\xBB\xBF", 3) ? line : line + 3; for (char* c = s; *c; c++) if (*c == '=' || *c == ':') *c = ' '; else if (*c >= 'A' && *c <= 'Z') *c |= 32; return sscanf(s, " %31s %31s", k, v) == 2 && k[0] >= 'a' && k[0] <= 'z';
@@ -74,7 +75,13 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
   // no enemies for the game, but to be shot or beaten all the same: only while that is possible, and they do not stand in the way of a finisher
   static const int SWAT = obj("objSwat"), PRISONER = obj("objPrisoner"), FAT[3] = {obj("objFatmanEating"), obj("objFatmanTelephone"), obj("objFatmanShit")};
   const Scheme& S = scheme; float& aim = aimNow; static int mode = -1; static unsigned mute, last; static bool going; in = Input(); auto b = [&](int k) { return (buttons & k) != 0; };
-  static const int MOVER = obj("objPlayer"); static bool pushed; if (S.swap && any(MOVER)) {      // changed over before anything else looks. The stick counts from a clear push, in its main direction only
+  static const int MOVER = obj("objPlayer"); static bool pushed; const int nx = lx - 128, ny = ly - 128;
+  const bool stickAim = S.stick && any(MOVER) && !any(TALK) && !any(ASK) && !any(ASK2) && !any(PAUSE) && !any(PAUSE2) && !any(MASK) && !any(PUZZLE);      // only while he can walk: in talks and menus the buttons stay what they are
+  if (stickAim) {
+    int x = b(S.aimR) - b(S.aimL), y = b(S.aimD) - b(S.aimU);
+    if (S.swap) { unsigned d = buttons & (P_UP | P_DOWN | P_LEFT | P_RIGHT); buttons &= ~d; if (y < 0) buttons |= P_UP; if (y > 0) buttons |= P_DOWN; if (x < 0) buttons |= P_LEFT; if (x > 0) buttons |= P_RIGHT; x = ((d & P_RIGHT) != 0) - ((d & P_LEFT) != 0); y = ((d & P_DOWN) != 0) - ((d & P_UP) != 0); }
+    lx = 128 + 120 * x; ly = 128 + 120 * y;
+  } else if (S.swap && any(MOVER)) {      // changed over before anything else looks. The stick counts from a clear push, in its main direction only
     int x = lx - 128, y = ly - 128, r2 = x * x + y * y, lim = pushed ? 50 : 80; pushed = r2 > lim * lim; unsigned d = buttons & (P_UP | P_DOWN | P_LEFT | P_RIGHT); buttons &= ~(P_UP | P_DOWN | P_LEFT | P_RIGHT); if (pushed) buttons |= std::abs(x) > std::abs(y) ? x < 0 ? P_LEFT : P_RIGHT : y < 0 ? P_UP : P_DOWN;
     lx = 128 + 120 * (((d & P_RIGHT) != 0) - ((d & P_LEFT) != 0)); ly = 128 + 120 * (((d & P_DOWN) != 0) - ((d & P_UP) != 0));
   }
@@ -114,10 +121,11 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
   in.key[16] = b(S.btnLook); in.key[27] = b(P_START) || pauseNow; in.key['R'] = b(P_SELECT) || (dead && b(P_CROSS));      // the game asks whether the player is dead
   // ---- aim
   int ax = b(S.aimR) - b(S.aimL), ay = b(S.aimU) - b(S.aimD); static int px, py, held; if (ax && ay || !ax && !ay || !(px && py) || ++held > 4) px = ax, py = ay, held = 0;      // letting go of a diagonal: the two buttons never leave together, so the first 4 steps keep it
-  bool face = ax || ay, frozen = !face && S.hold && b(S.btnPick); static bool kept; kept = face || (kept && owed);      // kept: a shot still owed goes where the face buttons aimed, not where the stick walks
-  float want = aim; if (face) want = std::atan2((float)py, (float)px) * 57.29578f; else if (moving && !frozen && !kept) want = std::atan2(-sy, sx) * 57.29578f;
+  static bool nubWas; const bool nubOn = stickAim && nx * nx + ny * ny > S.dead * S.dead; const unsigned turned = stickAim ? nubOn && !nubWas : press & (S.aimL | S.aimR | S.aimU | S.aimD); nubWas = nubOn;
+  bool face = stickAim ? nubOn : ax || ay, frozen = !face && S.hold && b(S.btnPick); static bool kept; kept = face || (kept && owed);      // kept: a shot still owed goes where the face buttons aimed, not where the stick walks
+  float want = aim; if (face) want = stickAim ? std::atan2((float)-ny, (float)nx) * 57.29578f : std::atan2((float)py, (float)px) * 57.29578f; else if (moving && !frozen && !kept) want = std::atan2(-sy, sx) * 57.29578f;
   float d = std::fmod(want - aim + 540, 360.0f) - 180; aim += face || (S.snap && std::fabs(d) >= S.snap) ? d : d * .4f;
-  float shown = aim; static Instance* bent; float cone = kept ? S.assist : b(S.btnFire) || owed || frozen ? S.nub : 0;
+  float shown = aim; static Instance* bent; float cone = kept && !stickAim ? S.assist : b(S.btnFire) || owed || frozen ? S.nub : 0;
   if (cone > 0) {      // the enemy nearest to the player's own direction; the one already aimed at keeps a small lead, so the aim does not jump between two
     std::pair<float, Instance*> v[24]; int n = 0; float vx = R.view_xview[0], vy = R.view_yview[0], vw = R.view_wview[0], vh = R.view_hview[0];
     aims([&](Instance* i) { if (n == 24 || i->x < vx - 8 || i->y < vy - 8 || i->x > vx + vw + 8 || i->y > vy + vh + 8) return; float x = i->x - me->x, y = i->y - me->y, r = std::sqrt(x * x + y * y), off = std::fabs(turn(std::atan2(-y, x) * 57.29578f, aim)), reach = cone + (r < 60 ? 10 : 0) + (i == bent ? 4 : 0); if (off <= reach) v[n++] = {off / cone + r / 250 - (i == bent ? .3f : 0), i}; });
@@ -132,7 +140,7 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
     }
   } else {                                                      // a tap on the lock button locks and lets go (so does a target that is off the screen: face buttons and stick did nothing any more); a face button moves on to the next enemy in its direction
     bool there = false; if (locked) aims([&](Instance* i) { there |= i == locked && point_distance(i->x, i->y, me->x, me->y) < 320; }); if (!there) locked = nullptr; auto find = [&](float dir, float wide, Instance* not_) { Instance* t = nullptr; float best = 1e9f; aims([&](Instance* i) { float x = i->x - me->x, y = i->y - me->y, r = std::sqrt(x * x + y * y), off = std::fabs(turn(std::atan2(-y, x) * 57.29578f, dir)), s = r * (1 + off / 45); if (i != not_ && r < 280 && off <= wide && s < best && sees(i)) best = s, t = i; }); return t; };
-    if (press & S.btnLock) locked = locked ? nullptr : find(aim, 180, nullptr); else if (locked && face && press & (S.aimL | S.aimR | S.aimU | S.aimD)) if (Instance* t = find(want, 50, nullptr)) locked = t;
+    if (press & S.btnLock) locked = locked ? nullptr : find(aim, 180, nullptr); else if (locked && face && turned) if (Instance* t = find(want, 50, nullptr)) locked = t;
     if (locked) { aimAt(locked); shown = aim = std::atan2(me->y - locked->y, locked->x - me->x) * 57.29578f; }
   }
   // ---- buttons

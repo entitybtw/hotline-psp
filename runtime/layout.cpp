@@ -5,7 +5,7 @@
 #include "rt.h"
 #include <map>
 #include <string>
-int padLayout = CLASSIC, padAssist = 0;      // recordings and tests start like this; the PSP starts with MODERN and the assist (psp_main.cpp)
+int padLayout = CLASSIC, padAssist = 0, padStick = 0;      // recordings and tests start like this; the PSP starts with MODERN and the assist (psp_main.cpp)
 // the button pictures, characters of tools/psp_art.py
 #define X_ "\1"
 #define O_ "\2"
@@ -29,7 +29,7 @@ static std::string button(unsigned mask) {
   std::string o; for (auto& b : B) if (mask & b.bit) { if (!o.empty()) o += "+"; o += b.s; } return o.empty() ? std::string(word("NONE")) : o;
 }
 static std::string bindText(unsigned mask, int layout, unsigned plain, const char* dpadGlyph) {
-  if (layout == DPAD && mask == plain) return dpadGlyph;
+  if (layout == DPAD && mask == plain) return scheme.stick ? button(plain == P_UP ? scheme.aimU : scheme.aimD) : dpadGlyph;
   return button(mask);
 }
 Str layoutButtonText(unsigned mask) { return Str::copy(button(mask).c_str()); }
@@ -42,15 +42,19 @@ Str prompt(const Str& k) {
   if (!strcmp(s, "newpreset")) return Str::copy(word("NEW PRESET"));
   if (!strcmp(s, "deleteword")) return Str::copy(word("DELETE PRESET"));
   if (!strcmp(s, "deleteconfirm")) return Str::copy(word("PRESS SELECT AGAIN"));
-  if (!strcmp(s, "aim")) {
+  if (!strcmp(s, "stick")) return Str::copy(word(scheme.stick ? "STICK" : "BUTTONS"));
+  if (!strcmp(s, "sticklabel")) return Str::copy(word("AIM WITH"));
+  const bool faceWalk = scheme.stick && !padWalk;
+  if (!strcmp(s, "aim") || !strcmp(s, "aimword") || (faceWalk && (!strcmp(s, "walk") || !strcmp(s, "walkword")))) {
+    if (scheme.stick && s[0] == 'a') return Str::copy(s[3] ? word("the stick") : NUB_);
     unsigned masks[4] = {scheme.aimL, scheme.aimU, scheme.aimR, scheme.aimD};
     std::string v; for (unsigned m : masks) if (m) v += button(m);
     return Str::copy(v.empty() ? word("NONE") : v.c_str());
   }
-  if (!strcmp(s, "aim_up")) return Str::copy(word("AIM UP"));
-  if (!strcmp(s, "aim_down")) return Str::copy(word("AIM DOWN"));
-  if (!strcmp(s, "aim_left")) return Str::copy(word("AIM LEFT"));
-  if (!strcmp(s, "aim_right")) return Str::copy(word("AIM RIGHT"));
+  if (!strcmp(s, "aim_up")) return Str::copy(word(faceWalk ? "WALK UP" : "AIM UP"));
+  if (!strcmp(s, "aim_down")) return Str::copy(word(faceWalk ? "WALK DOWN" : "AIM DOWN"));
+  if (!strcmp(s, "aim_left")) return Str::copy(word(faceWalk ? "WALK LEFT" : "AIM LEFT"));
+  if (!strcmp(s, "aim_right")) return Str::copy(word(faceWalk ? "WALK RIGHT" : "AIM RIGHT"));
   if (!strcmp(s, "editlabel")) return Str::copy(word("EDIT CONTROLS"));
   if (!strcmp(s, "resetlabel")) return Str::copy(word("RESET DEFAULTS"));
   if (!strcmp(s, "none")) return Str::copy(word("NONE"));
@@ -115,8 +119,12 @@ float layout_step(float dir) {
   return layout_set((float)k, (float)padAssist);
 }
 float layout_assist() { return padAssist; }
+float layout_aim() {      // the other way to aim, for every layout. A file of its own: older versions read layout.dat
+  padStick = !padStick; scheme.stick = padStick; files["aim.dat"] = padStick ? "1" : "0"; filesVer++; return padStick;
+}
 float layout_is_custom() { return layoutCustom(padLayout) ? 1.0f : 0.0f; }
 bool layoutSaved() {
+  if (auto a = files.find("aim.dat"); a != files.end()) padStick = a->second == "1";
   auto f = files.find("layout.dat"); if (f == files.end()) return false;
   const std::string& v = f->second; int l = -1, a = -1;
   if (v.size() == 3) l = (v[0] - '0') * 10 + (v[1] - '0'), a = v[2] - '0';

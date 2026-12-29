@@ -84,7 +84,7 @@ static void schemeRead(bool start) {
   if (f) { char l[200], k[32], v[32]; while (fgets(l, sizeof l, f)) if (!schemeSplit(l, k, v)) continue; else if (!strcmp(k, "layout")) { if (start) { int c = v[0]; if (c == 'm' || c == 'c' || c == 'd') padLayout = c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, padAssist = c != 'c'; else pspLog("controls.txt: no layout %s\n", v); } } else own.push_back({k, v}); fclose(f); }
   scheme = schemeOf(padLayout, padAssist);
   for (auto& q : own) { const char* v = q.second.c_str(); if (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) { if (!schemeLine(q.first.c_str(), atoi(v))) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); } else if (!schemeBind(q.first.c_str(), v)) pspLog("controls.txt: no setting called %s\n", q.first.c_str()); }
-  pspLog("layout %d, assist %d\n", padLayout, padAssist);
+  pspLog("layout %d, assist %d%s\n", padLayout, padAssist, scheme.stick ? ", the stick aims" : "");
 }
 // ---- custom preset name: the system on-screen keyboard
 static int utf8Decode(const char*& p) {
@@ -163,7 +163,7 @@ static void presetRenameDialog(int slot) {
 static void controls(Input& in) {
   SceCtrlData p; sceCtrlPeekBufferPositive(&p, 1); if (padEnd) { p.Buttons = 0; p.Lx = p.Ly = 128; for (auto& q : pad) if (frameNo >= q.a && frameNo < q.b) { p.Buttons |= q.k; p.Lx = q.x; p.Ly = q.y; } }
   float sx = p.Lx - 128.0f, sy = p.Ly - 128.0f; static int idle; if (sx * sx + sy * sy > 45 * 45 || p.Buttons & 0xffff) { if (idle-- <= 0) scePowerTick(PSP_POWER_TICK_ALL), idle = 60; }                              // the stick alone does not keep the screen lit
-  static int was = -1; if (int now = padLayout * 2 + padAssist; was != now || was < 0) { schemeRead(was < 0); was = padLayout * 2 + padAssist; }
+  static int was = -1; if (int now = padLayout * 4 + padAssist * 2 + padStick; was != now || was < 0) { schemeRead(was < 0); was = padLayout * 4 + padAssist * 2 + padStick; }
   padToInput(p.Buttons & 0xffff, p.Lx, p.Ly, in);
 }
 // ---- keeping time: one step per screen refresh. When a step runs late the next picture is left out, so the game never slows down

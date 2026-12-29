@@ -43,7 +43,7 @@ _TALK=line(('Press the left mouse button','Press '+P('attack')),('To do this you
     ('Just press the right mouse','Just '+P('pickdo')+','),('button, can you handle that?','can you handle that?'),('Use the shift button to look ',P('lookdo')+' to look'),('You can press the scroll','You can '+P('lockdo')),('wheel to lock on to enemies.','to lock on to enemies.'),
     ('Just make sure to place your','Just make sure to aim'),('crosshair over them first!','towards them first!'),('Right mouse button to grab!',P('pick')+' to grab!'),('Shift to look!',P('look')+' to look!'),('Left mouse button to shoot!',P('attack')+' to shoot!'),('Scroll wheel to lock on!',P('lock')+' to lock on!'),
     ('By pressing your right',P('pickby')),('mouse button.',B.L+'.'))
-_STICK='""+prompt("walkword")+". Aim with '+B.SQUARE+B.TRIANGLE+B.CIRCLE+B.CROSS+'."'
+_STICK='""+prompt("walkword")+". Aim with "+prompt("aimword")+"."'
 CHANGES[('script','scrGetMessage')]=lambda t:once('"your "+upkey+leftkey+downkey+rightkey+"-keys and MOUSE."',_STICK)(_TALK(t))
 # the accented letters of the French texts (Phil's mask) are lost in this source, and the font has none: the plain letter of the word meant; all the others were an e
 def _plain(t):
@@ -70,7 +70,7 @@ CHANGES[('script','scrInitMainMenu')]=every(('"LEADERBOARDS"','"CONTROLS"'),('"O
 _BACK='{scrSaveVol() scrInitMainMenu() level=0 select=3}'
 CHANGES[('objTitleUpdated',(9,'13'))]=lambda t:'if fade or wait>0 exit\nwait=3\nif level=2 '+_BACK+' else if select=3 {level=2 select=0 scrInitMenuMusic()} else {fade=1 if select<2 scrInitScore() if select=4 file_delete(working_directory+"\\skip")}'
 CHANGES[('objTitleUpdated',(9,'27'))]=lambda t:'if fade or wait>0 exit\nwait=3\nif level=2 '+_BACK+' else {file_delete(working_directory+"\\skip") fade=1 select=4}'
-# the Controls page: everything on one page instead of one move at a time, in the page's own colours; the man in the middle goes through his weapons. Left and right change the preset, CROSS the aim assist, SQUARE opens the in-game binding editor, where TRIANGLE copies the bindings into a new custom preset
+# the Controls page: everything on one page instead of one move at a time, in the page's own colours; the man in the middle goes through his weapons. Left and right change the preset, up and down what aims (buttons or stick), CROSS the aim assist, SQUARE opens the in-game binding editor, where TRIANGLE copies the bindings into a new custom preset
 _ROWS=[('Walk','prompt("walk")'),('Aim','prompt("aim")'),('ATTACK','prompt("attack")'),('Pick Up','prompt("pick")'),('Look','prompt("look")'),('Lock','prompt("lockpage")'),
        ('Finish Enemy','prompt("finish")'),('Human Shield','prompt("shield")'),('Pause Menu','"START"'),('Restart','"%s"'%B.CROSS),('Advance Dialogue','"%s"'%B.CROSS),('Skip Dialogue','prompt("skip")')]
 _ACTIONS=['act_fire','act_pick','act_look','act_lock','act_finish','aim_up','aim_down','aim_left','aim_right']
@@ -251,7 +251,8 @@ def _page(t):
         + B.TRIANGLE + ' "+string_upper(prompt("newpreset"))'
     )
     second = (
-        '"' + B.CROSS + ' "+string_upper(prompt("assistlabel"))+" "+string_upper(prompt("assist"))+"    '
+        '"' + B.UP + B.DOWN + ' "+string_upper(prompt("sticklabel"))+" "+string_upper(prompt("stick"))+"    '
+        + B.CROSS + ' "+string_upper(prompt("assistlabel"))+" "+string_upper(prompt("assist"))+"    '
         + B.CIRCLE + ' "+string_upper(prompt("backword"))'
     )
     main += (
@@ -324,11 +325,11 @@ _then(('objEffectorHouse',(8,'0')), _crisp_house)
 
 
 def _editor_up(t):
-    return 'if fade=1 exit\nif edopen=0 exit\nif wait>0 exit\nwait=2\nif edact>0 edact-=1 else edact=8\n'
+    return 'if fade=1 exit\nif wait>0 exit\nif edopen=0 {wait=3 delask=0 layout_aim() exit}\nwait=2\nif edact>0 edact-=1 else edact=8\n'
 
 
 def _editor_down(t):
-    return 'if fade=1 exit\nif edopen=0 exit\nif wait>0 exit\nwait=2\nif edact<8 edact+=1 else edact=0\n'
+    return 'if fade=1 exit\nif wait>0 exit\nif edopen=0 {wait=3 delask=0 layout_aim() exit}\nwait=2\nif edact<8 edact+=1 else edact=0\n'
 
 
 def _editor_square(t):
@@ -379,6 +380,8 @@ EXTRA_EVENTS={'objShowControls':{
     (9,'69'): _RENAME,
     (9,'81'): _RENAME,
 }}
+# points for a kill are multiplied by 1 + the armed enemies who have noticed the player. The source kept the 1 as a comment (objSurfacer: //global.factor=1) and its new script began with 0: "+0pts" with nobody alerted, and 400 taken away where one is subtracted again (issue #2)
+CHANGES[('script','scrGetFactor')]=once('var factor = 0;','var factor = 1;')
 # music fades: this version of the source adds a hundredth of the asked volume instead of multiplying (the line for its older sound library, still there as a comment, multiplies)
 CHANGES[('script','sxeasy_setVolume')]=once('audio_sound_gain(global.currentsong,(argument0/100)+global.mvol,0)','audio_sound_gain(global.currentsong,argument0*global.mvol,0)')
 # with fades that work, a Restart from the pause menu kept the pause's half volume for the whole floor: the menu goes in the middle of a step, before it could turn the music up again

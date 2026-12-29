@@ -21,7 +21,7 @@ Not an emulator, not a stream: the original game code, translated to C++, on a n
 
 - **All 20 chapters**, with masks, weapons, combos, grades, bosses, the biker's story and the puzzle ending
 - **Music and sound**: 22 songs and all effects
-- **Made for the PSP's buttons**: three layouts, buttons you can change, lock-on, optional aim assist, and PSP button prompts throughout the game
+- **Made for the PSP's buttons**: three layouts, aiming with the buttons or the stick, buttons you can change, lock-on, optional aim assist, and PSP button prompts throughout the game
 - **Saves and sleep mode**: put the PSP to sleep in the middle of a level, and the game pauses when it wakes
 - **Small**: 113 MB in total, nearly all of it music. The program and all other data take about 10 MB
 
@@ -82,7 +82,7 @@ That is checked by machine. `./check_all.sh full` runs 22 checks in about seven 
 - **Same game:** recordings of all 20 chapters are played on the Mac and in the PSP program. Every 60 steps the complete state of the game must be identical.
 - **Same picture:** 164 pictures from 44 rooms are compared between the two, with a small tolerance for rounding.
 - **Same code:** thousands of pieces of the translated code run side by side with a separate interpreter of the original scripts, and the results are compared.
-- **Nothing breaks:** a bot presses buttons at random in all 159 rooms, and 20 button scripts go through menus, saving, sleep and quitting.
+- **Nothing breaks:** a bot presses buttons at random in all 159 rooms, and 21 button scripts go through menus, saving, sleep and quitting.
 
 ## Where it stands
 

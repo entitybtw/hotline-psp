@@ -4,7 +4,7 @@ enum {
   CLASSIC, MODERN, DPAD, LAYOUTS
 };      // CLASSIC: the first scheme. MODERN: L held looks ahead, R finishes, UP is a tap. DPAD: MODERN with stick and D-pad changed over, for a stick that drifts
 enum { CUSTOM_MAX = 8, PRESETS = LAYOUTS + CUSTOM_MAX };      // additional control presets made in the editor, kept with the save
-extern int padLayout, padAssist;
+extern int padLayout, padAssist, padStick;      // padStick: the stick aims and the face buttons walk (in the D-pad layout the D-pad walks and they take over what the stick did)
 int layoutBase(int layout);     // built-in layout whose tuning a custom preset uses
 int layoutNext(int from, int dir);      // next selectable preset (skips unused custom presets, wraps)
 bool layoutCustom(int layout);  // layout is a created custom preset

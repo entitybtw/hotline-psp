@@ -106,7 +106,7 @@ int layoutNext(int from, int dir) {
 }
 Scheme schemeOf(int layout, bool assist) {
   int base = layoutBase(layout);
-  Scheme s = baseScheme(base, assist);
+  Scheme s = baseScheme(base, assist); s.stick = padStick;
   if (layout >= 0 && layout < PRESET_TOTAL)
     for (int a = 0; a < ACT_COUNT; a++) if (overrideHas[layout][a]) actionSet(s, a, overrideMask[layout][a]);
   return s;
