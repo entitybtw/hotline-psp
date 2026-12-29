@@ -17,6 +17,7 @@
 struct Sheet { int at; uint16_t w, h; uint8_t lw, lh, fmt, pad; int packed; }; struct Pic { int first, n; }; struct Part { uint16_t x, y, w, h, u, v, sheet, pal; };
 static uint8_t* tex; static Sheet* sheets; static int* pals; static Pic* pics; static Part* parts; static int nPals; static uint32_t** whitePal;
 struct Own { int w, h, bw; Px* px; bool solid = false; }; static std::vector<Own*> own;    // pictures made while playing: pix = -2, -3, ...
+static int keepOwn(Own* o) { for (size_t i = 0; i < own.size(); i++) if (!own[i]) { own[i] = o; return -2 - (int)i; } own.push_back(o); return -1 - (int)own.size(); }
 #ifdef GECOUNT
 #include "gecount.h"
 #else
@@ -556,22 +557,22 @@ static Px* readScreen(uint32_t ofs) {                                // the GE c
 }
 int beGrab(Target* s, int x, int y, int w, int h) {
   if (!open_) return -1; if (s == &screen && tgt == &screen) if (Px* p = (Px*)memalign(64, (((w + 7) & ~7) * h * 4 + 63) & ~63)) {      // for the pause menu: the GE copies it on its way, nobody waits for it, and its alpha bytes are not looked at (solid)
-    Own* o = new Own{w, h, (w + 7) & ~7, p}; o->solid = true; sceKernelDcacheWritebackInvalidateRange(p, ((((w + 7) & ~7) * h * 4 + 63) & ~63)); /* else old contents of this memory, still in the cache, could be written over the picture later */ flush(); if (listNear()) spill(); sceGuCopyImage(GU_PSM_8888, x, y + 1, w, h, 512, (void*)(0x04000000 + drawOfs), 0, 0, o->bw, p); sceGuTexSync(); sceGuTexFlush(); on.kind = -1; own.push_back(o); return -1 - (int)own.size();
+    Own* o = new Own{w, h, (w + 7) & ~7, p}; o->solid = true; sceKernelDcacheWritebackInvalidateRange(p, ((((w + 7) & ~7) * h * 4 + 63) & ~63)); /* else old contents of this memory, still in the cache, could be written over the picture later */ flush(); if (listNear()) spill(); sceGuCopyImage(GU_PSM_8888, x, y + 1, w, h, 512, (void*)(0x04000000 + drawOfs), 0, 0, o->bw, p); sceGuTexSync(); sceGuTexFlush(); on.kind = -1; return keepOwn(o);
   }
   runNow(); reap(true); Own* o = new Own{w, h, (w + 7) & ~7, nullptr}; int size = (o->bw * h * 4 + 63) & ~63; o->px = (Px*)memalign(64, size); if (!o->px && gfxGiveBack()) o->px = (Px*)memalign(64, size); if (!o->px && art[nSheets].last != KEPT) if ((o->px = (Px*)artRoom(nSheets, size, 0))) art[nSheets].last = KEPT, inArena = o;      // no piece of 0.5 MB left after hours of play: among the unpacked sheets
   if (!o->px) { delete o; start(); return -1; }
   if (s == &screen) {                                                // the GE copies it out: emulators do not keep video memory readable
     static uint32_t l[64] __attribute__((aligned(64))); sceKernelDcacheWritebackInvalidateRange(o->px, size); sceGuStart(GU_DIRECT, l); sceGuCopyImage(GU_PSM_8888, x, y + 1, w, h, 512, (void*)(0x04000000 + drawOfs), 0, 0, o->bw, o->px); sceGuTexSync(); sceGuFinish(); wait(); sceKernelDcacheInvalidateRange(o->px, size);
-    for (int i = 0; i < o->bw * h; i++) o->px[i] |= 0xff000000u; start(); sceKernelDcacheWritebackRange(o->px, size); own.push_back(o); return -1 - (int)own.size();
+    for (int i = 0; i < o->bw * h; i++) o->px[i] |= 0xff000000u; start(); sceKernelDcacheWritebackRange(o->px, size); return keepOwn(o);
   }
   std::vector<Px*> copy; if (s != &screen && ((Surf*)s)->full) for (auto& m : ((Surf*)s)->t) {
     Px* q = m.live ? (Px*)memalign(64, TS * TS * 4) : nullptr; copy.push_back(q); if (!q) continue; static uint32_t l[64] __attribute__((aligned(64))); sceKernelDcacheWritebackInvalidateRange(q, TS * TS * 4);
     sceGuStart(GU_DIRECT, l); sceGuCopyImage(GU_PSM_8888, 0, 0, TS, TS, TS, m.px, 0, 0, TS, q); sceGuTexSync(); sceGuFinish(); wait();
   }
   for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) { int X = x + i, Y = y + j; Px c; { Surf* f = (Surf*)s; auto& m = f->t[Y / TS * f->tw + X / TS]; if (!m.live || (f->full && !copy[Y / TS * f->tw + X / TS])) c = f->clear; else if (f->full) c = copy[Y / TS * f->tw + X / TS][Y % TS * TS + X % TS]; else { int k = ((uint16_t*)((uint32_t)m.px | 0x40000000))[Y % TS * TS + X % TS], r = k & 31, g = k >> 5 & 31, b = k >> 10 & 31; c = (r << 3 | r >> 2) | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2) << 16 | (k >> 15 ? 0xff000000u : 0); } } o->px[j * o->bw + i] = c; }
-  for (auto* q : copy) free(q); start(); sceKernelDcacheWritebackRange(o->px, (o->bw * h * 4 + 63) & ~63); own.push_back(o); return -1 - (int)own.size();
+  for (auto* q : copy) free(q); start(); sceKernelDcacheWritebackRange(o->px, (o->bw * h * 4 + 63) & ~63); return keepOwn(o);
 }
-void beDrop(int pix) { if (pix > -2) return; Own*& o = own[-2 - pix]; if (o) { if (o == inArena) inArena = nullptr, art[nSheets].last = frames; else later(o->px, -1); delete o; o = nullptr; } }
+void beDrop(int pix) { if (pix > -2) return; size_t k = (size_t)(-2 - pix); if (k >= own.size()) return; Own*& o = own[k]; if (o) { if (o == inArena) inArena = nullptr, art[nSheets].last = frames; else later(o->px, -1); delete o; o = nullptr; } }
 void gfxInit() {
   for (int a = SCRATCH + TS * TS * 4; a + TS * TS * 4 <= 2 << 20; a += TS * TS * 4) freeTiles[VID].push_back((uint16_t*)(0x04000000 + a));
   if (smallMemory) MAXQ = 4000; else LISTW = 64 * 1024; for (int i = 0; i < 2; i++) { vbuf[i] = (Vert*)memalign(64, MAXQ * 4 * sizeof(Vert)); list[i] = (uint32_t*)memalign(64, (LISTW + 256) * 4); }

@@ -3,9 +3,19 @@
 #include "sound.h"
 #include <algorithm>
 #include <memory>
+#include <type_traits>
 #include <cstdio>
 #include <cstdlib>
 extern "C" float rt_sind(float, int);
+extern void rt_clear_lists();
+class Kept;
+static void sweepPaths();
+static void sweepGrids();
+static void dropSaves();
+static void copyInst(const std::vector<Instance*>& from, Kept& to);
+static void releaseInstancePaths(Instance* i);
+template <class T, class = void> struct HasMyPath : std::false_type {};
+template <class T> struct HasMyPath<T, std::void_t<decltype(std::declval<T&>().v_my_path)>> : std::true_type {};
 std::vector<Sprite> sprites; std::vector<Image> images; std::vector<Font> fonts; std::vector<int> soundLen; std::vector<Room> rooms;
 std::vector<uint8_t> masks; static std::string packDir; bool smallMemory; int (*rt_free)();      // smallMemory: PSP-1000; rt_free: bytes still free, if known
 // collision masks: the PSP's pack keeps each one compressed (2.0 -> 0.3 MB) and unpacks it at its first use; a chapter uses less than 0.2 MB of them
@@ -134,6 +144,7 @@ void stillNew(Instance* i) { i->still = false; i->box.calm = 0; loose.push_back(
 static void stillLayout() { stillReset(); for (auto* i : rt_all()) stillNew(i); }      // the room, and so the size of the map, changed
 static void out(std::vector<Instance*>& v, Instance* i) { auto f = std::find(v.begin(), v.end(), i); if (f != v.end()) { *f = v.back(); v.pop_back(); } }
 void stillDrop(Instance* i, bool gone) {
+  if (gone) releaseInstancePaths(i);
   if (!i->still) { if (gone) out(loose, i); return; }
   i->still = false; i->box.calm = -60; i->moves++; rt_looks(i); if (!i->box.none) { Span s = span(boxNow(i)); for (int y = s.y0; y <= s.y1; y++) for (int x = s.x0; x <= s.x1; x++) out(cells[y * cellW + x], i); } if (!gone) loose.push_back(i);
 }
@@ -247,12 +258,17 @@ float InstanceBase::sprite_xoffset() { Sprite* s = spr(sprite_index); return s ?
 float InstanceBase::sprite_yoffset() { Sprite* s = spr(sprite_index); return s ? s->oy * image_yscale : 0; }
 float InstanceBase::image_number() { return (float)spriteFrames(sprite_index); }
 // ---- path grids and paths
-struct Grid { float x, y, cw, ch; int w, h; std::vector<uint8_t> c; };
-struct Path { bool live = true, closed = false; int kind = 0, prec = 4; std::vector<float> px, py, qx, qy, len; float total = 0; };
-static std::vector<Grid> grids; static std::vector<Path> paths;
-static void sweepGrids();
-float mp_grid_create(float x, float y, float w, float h, float cw, float ch) { sweepGrids(); grids.push_back({x, y, cw, ch, std::max(1, (int)w), std::max(1, (int)h), {}}); auto& g = grids.back(); g.c.assign(g.w * g.h, 0); return (float)grids.size() - 1; }
-static Grid* grid(float g) { return g >= 0 && g < grids.size() ? &grids[(int)g] : nullptr; }
+struct Grid { float x = 0, y = 0, cw = 0, ch = 0; int w = 0, h = 0; std::vector<uint8_t> c; bool live = false; };
+struct Path { bool live = false, pinned = false, closed = false; int kind = 0, prec = 4; std::vector<float> px, py, qx, qy, len; float total = 0; };
+static std::vector<Grid> grids(1); static std::vector<Path> paths(1);
+float mp_grid_create(float x, float y, float w, float h, float cw, float ch) {
+  sweepGrids();
+  size_t k = 1; while (k < grids.size() && grids[k].live) k++;
+  if (k == grids.size()) grids.emplace_back();
+  Grid& g = grids[k]; g = Grid{}; g.x = x; g.y = y; g.cw = cw; g.ch = ch; g.w = std::max(1, (int)w); g.h = std::max(1, (int)h); g.live = true; g.c.assign(g.w * g.h, 0);
+  return (float)k;
+}
+static Grid* grid(float g) { return g >= 1 && g < (int)grids.size() && grids[(int)g].live ? &grids[(int)g] : nullptr; }
 float mp_grid_add_instances(float n, float t, float prec) {
   Grid* g = grid(n); if (!g) return 0;
   for (auto* i : rt_group(t)) if (usable(i)) {
@@ -277,8 +293,12 @@ static void settle(Path& p) {
   }
   p.len.assign(p.qx.size(), 0); p.total = 0; for (size_t i = 1; i < p.qx.size(); i++) p.len[i] = p.total += point_distance(p.qx[i - 1], p.qy[i - 1], p.qx[i], p.qy[i]);
 }
-static Path* path(float n) { return n >= 0 && n < paths.size() && paths[(int)n].live ? &paths[(int)n] : nullptr; }
-float path_add() { paths.emplace_back(); return (float)paths.size() - 1; }
+static Path* path(float n) { return n >= 1 && n < (int)paths.size() && paths[(int)n].live ? &paths[(int)n] : nullptr; }
+float path_add() {
+  size_t k = 1; while (k < paths.size() && (paths[k].live || paths[k].pinned)) k++;
+  if (k == paths.size()) paths.emplace_back();
+  Path& p = paths[k]; p = Path{}; p.live = true; return (float)k;
+}
 float path_exists(float n) { return path(n) != nullptr; }
 float path_get_length(float n) { Path* p = path(n); return p ? p->total : 0; }
 float path_set_closed(float n, float v) { if (Path* p = path(n)) { p->closed = T(v); settle(*p); } return 0; }
@@ -331,7 +351,7 @@ void replayAct(int r) {
 void botGrid(float gn, Instance* p) { static float glass[2] = {-1, -1}; if (glass[0] < 0) for (int o = 0; o < NOBJECTS; o++) { if (!strcmp(OBJECTS[o].name, "objGlassPanelH")) glass[0] = o; if (!strcmp(OBJECTS[o].name, "objGlassPanelV")) glass[1] = o; } Grid* g = grid(gn); for (int j = 0; j < g->h; j++) for (int i = 0; i < g->w; i++) { float x = g->x + (i + .5f) * g->cw, y = g->y + (j + .5f) * g->ch; g->c[j * g->w + i] = !freeAt(p, x, y, false) || touching(p, glass[0], x, y, false) || touching(p, glass[1], x, y, false); } }   // glass stops the player without being solid   // tests: where can the player stand
 bool botStep(float gn, float x, float y, float gx, float gy, float& tx, float& ty) {               // tests: next point to walk to
   Grid* g = grid(gn); if (!g) return false; gx = std::min(std::max(gx, g->x), g->x + g->w * g->cw - 1); gy = std::min(std::max(gy, g->y), g->y + g->h * g->ch - 1); Grid keep = *g; auto clear = [&](float X, float Y, int r) { int a = down((X - g->x) / g->cw), b = down((Y - g->y) / g->ch); for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) if (a + i >= 0 && b + j >= 0 && a + i < g->w && b + j < g->h) g->c[(b + j) * g->w + a + i] = 0; };
-  clear(x, y, 0); clear(gx, gy, 1); static float p = path_add(); bool ok = mp_grid_path(gn, p, x, y, gx, gy, 0) != 0; *g = keep; if (!ok) return false;
+  clear(x, y, 0); clear(gx, gy, 1); static float p = path_add(); paths[(int)p].pinned = true; bool ok = mp_grid_path(gn, p, x, y, gx, gy, 0) != 0; *g = keep; if (!ok) return false;
   auto& q = paths[(int)p]; size_t n = 1; while (n + 1 < q.px.size() && point_distance(x, y, q.px[n], q.py[n]) < 5) n++; tx = q.px[n]; ty = q.py[n]; return true;
 }
 // ---- files: kept in memory; names lose the working folder
@@ -397,24 +417,28 @@ class Kept {
   static Instance* room() { alignas(64) static unsigned char b[sizeof(Instance)]; return (Instance*)b; }
 public:
   std::vector<uint32_t> names;                                      // the surfaces named in it, noted while packing
+  std::vector<int> ids, pathRefs;                                   // instance ids and the paths their fields name
   Kept() {} Kept(const Kept&) = delete; ~Kept() { int all = 1 << 30; free(all); }
   bool free(int& n) { for (; n > 0 && !at.empty(); n--) { if (!(at.back() & 1)) { at.pop_back(); n++; continue; } Instance* o = look(at.size() - 1); at.pop_back(); o->slots([](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; p->~C(); p = nullptr; } }); o->~Instance(); } return at.empty(); }      // up to n instances, from the end; true: none left
   size_t size() const { return at.size(); }
   void add(const Instance& i) {
-    named = &names; static_assert(sizeof(Instance) % 4 == 0); static uint32_t out[(sizeof(Instance) + 2 * sizeof(Globals)) / 4 + 4096]; bool deep = i.owns(); uint32_t* e;      // most own no memory: then there is nothing to copy first, and later nothing to free
+    named = &names; ids.push_back((int)i.id);
+    auto note = [&](float v) { int k = (int)v; if (v == (float)k && k > 0) pathRefs.push_back(k); };
+    note(i.v_path); note((float)i.path_index);
+    static_assert(sizeof(Instance) % 4 == 0); static uint32_t out[(sizeof(Instance) + 2 * sizeof(Globals)) / 4 + 4096]; bool deep = i.owns(); uint32_t* e;      // most own no memory: then there is nothing to copy first, and later nothing to free
     if (deep) { Instance* c = room(); memcpy((void*)c, &i, sizeof i); c->own(i); e = put(out, c, sizeof *c); } else e = put(out, &i, sizeof i);
-    const_cast<Instance&>(i).slots([&](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; static_assert(sizeof(C) % 4 == 0); if (e + sizeof(C) / 4 + sizeof(C) / 128 + 1 > out + sizeof out / 4) rt_warn("a checkpoint object is too big"), abort(); if (!p->owns()) { e = put(e, p, sizeof(C)); return; } deep = true; alignas(64) static unsigned char b[sizeof(C)]; C* q = (C*)b; memcpy((void*)q, p, sizeof(C)); q->own(*p); e = put(e, q, sizeof(C)); } }); at.push_back((int)w.size() * 2 + deep); w.insert(w.end(), out, e);
+    const_cast<Instance&>(i).slots([&](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; static_assert(sizeof(C) % 4 == 0); if (e + sizeof(C) / 4 + sizeof(C) / 128 + 1 > out + sizeof out / 4) rt_warn("a checkpoint object is too big"), abort(); if constexpr (HasMyPath<C>::value) note(p->v_my_path); if (!p->owns()) { e = put(e, p, sizeof(C)); return; } deep = true; alignas(64) static unsigned char b[sizeof(C)]; C* q = (C*)b; memcpy((void*)q, p, sizeof(C)); q->own(*p); e = put(e, q, sizeof(C)); } }); at.push_back((int)w.size() * 2 + deep); w.insert(w.end(), out, e);
   }
   void expect(size_t n) { at.reserve(n); w.reserve(n * 96); }
-  void done() { if (smallMemory) w.shrink_to_fit(), at.shrink_to_fit(); }
+  void done() { if (smallMemory) w.shrink_to_fit(), at.shrink_to_fit(), ids.shrink_to_fit(), pathRefs.shrink_to_fit(); }
   Instance* look(size_t k) const {                                   // to read or copy it, until the next look
     Instance* o = room(); const uint32_t* p = get(&w[at[k] >> 1], o, sizeof *o); o->slots([&](auto*& q) { if (q) { typedef std::remove_reference_t<decltype(*q)> C; alignas(64) static unsigned char b[sizeof(C)]; q = (C*)b; p = get(p, q, sizeof(C)); } }); return o;
   }
 };
 std::vector<uint32_t>* Kept::named;
 // A persistent room we left. Nothing touches it until we come back, so all checkpoints made meanwhile share one packed copy
-struct Left { std::vector<Tile> tiles; std::map<int, bool> hidden; EngineVars vars; Kept inst; bool packed = false, named = false; std::vector<uint32_t> names; };      // names: the surfaces in it, as long as it is not packed
-struct Stash { std::vector<Instance*> inst; std::shared_ptr<Left> left; }; static std::map<int, Stash> stash;
+struct Left { std::vector<Tile> tiles; std::map<int, bool> hidden; EngineVars vars; Kept inst; };
+struct Stash { std::shared_ptr<Left> left; }; static std::map<int, Stash> stash;
 struct Save { Kept inst; Globals g; EngineVars r; std::vector<Tile> tiles; std::map<int, bool> hidden; int room, next, song; std::map<int, std::shared_ptr<Left>> stash; std::vector<uint32_t> names; };      // names: the surfaces in g
 static std::vector<Save*> gone;                                      // replaced checkpoints, freed a few instances per step
 static bool freeSaves(int n) {
@@ -424,6 +448,45 @@ static bool freeSaves(int n) {
   } return true;
 }
 static std::map<std::string, Save*> saves; static Globals fresh;
+static void keepPathRef(std::vector<uint8_t>& keep, float v) { int k = (int)v; if (v == (float)k && k > 0 && k < (int)keep.size()) keep[k] = 1; }
+static void keepInstancePaths(const Instance& i, std::vector<uint8_t>& keep) {
+  keepPathRef(keep, i.v_path); keepPathRef(keep, (float)i.path_index);
+  const_cast<Instance&>(i).slots([&](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; if constexpr (HasMyPath<C>::value) keepPathRef(keep, p->v_my_path); } });
+}
+static void keepKeptPaths(const Kept& k, std::vector<uint8_t>& keep) { for (int p : k.pathRefs) if (p > 0 && p < (int)keep.size()) keep[p] = 1; }
+static void sweepPaths() {
+  std::vector<uint8_t> keep(paths.size(), 0);
+  for (size_t i = 1; i < paths.size(); i++) if (paths[i].pinned) keep[i] = 1;
+  std::vector<int> ids;
+  for (auto* i : rt_all()) { ids.push_back((int)i->id); keepInstancePaths(*i, keep); }
+  for (auto& k : stash) if (k.second.left) { const Kept& p = k.second.left->inst; ids.insert(ids.end(), p.ids.begin(), p.ids.end()); keepKeptPaths(p, keep); }
+  for (auto& k : saves) if (Save* s = k.second) {
+    ids.insert(ids.end(), s->inst.ids.begin(), s->inst.ids.end()); keepKeptPaths(s->inst, keep);
+    for (auto& q : s->stash) { ids.insert(ids.end(), q.second->inst.ids.begin(), q.second->inst.ids.end()); keepKeptPaths(q.second->inst, keep); }
+  }
+  std::sort(ids.begin(), ids.end()); ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+  for (auto it = pathAt.begin(); it != pathAt.end();) if (!std::binary_search(ids.begin(), ids.end(), it->first)) it = pathAt.erase(it); else ++it;
+  for (size_t i = 1; i < paths.size(); i++) if (paths[i].live && !keep[i]) paths[i] = Path();
+}
+static bool keptPath(int id) {
+  auto has = [&](const Kept& k) { return std::find(k.pathRefs.begin(), k.pathRefs.end(), id) != k.pathRefs.end(); };
+  for (auto& k : stash) if (k.second.left && has(k.second.left->inst)) return true;
+  for (auto& k : saves) if (Save* s = k.second) { if (has(s->inst)) return true; for (auto& q : s->stash) if (has(q.second->inst)) return true; }
+  return false;
+}
+static void releaseInstancePaths(Instance* i) {
+  pathAt.erase((int)i->id);
+  int refs[3] = {(int)i->v_path, (int)i->path_index, 0};
+  const_cast<Instance&>(*i).slots([&](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; if constexpr (HasMyPath<C>::value) refs[2] = (int)p->v_my_path; } });
+  for (int id : refs) if (id > 0 && id < (int)paths.size() && paths[id].live && !paths[id].pinned && !keptPath(id)) paths[id] = Path();
+}
+static void sweepGrids() {
+  std::vector<bool> held(grids.size());
+  auto hold = [&](float g) { if (g >= 1 && g < (int)grids.size()) held[(int)g] = true; };
+  hold(G.v_grid);
+  for (auto& k : saves) if (k.second) hold(k.second->g.v_grid);
+  for (size_t i = 1; i < grids.size(); i++) if (grids[i].live && !held[i]) { std::vector<uint8_t>().swap(grids[i].c); grids[i].w = grids[i].h = 0; grids[i].live = false; }
+}
 void gotoRoom(int r) { if (r >= 0 && r < (int)rooms.size()) { pend = GOTO; pendRoom = r; } }
 void EngineVars::set_room(float r) { gotoRoom((int)r); }
 float room_goto(float r) { gotoRoom((int)r); return 0; }
@@ -465,12 +528,16 @@ static void enter(int r) {
   if (started) all(7, 5);
   if (started) {                                                   // leave: keep persistent instances, stash or drop the rest
     std::vector<Instance*> keep, rest; for (auto* i : rt_all()) (i->dead ? rest : T(i->persistent) ? keep : rest).push_back(i);
-    if (T(R.room_persistent)) { auto& s = stash[(int)R.room]; s.inst.clear(); for (auto* i : rest) if (i->dead) delete i; else s.inst.push_back(i); s.left = std::make_shared<Left>(); s.left->tiles = tiles; s.left->hidden = layerHidden; s.left->vars = R; }
-    else for (auto* i : rest) delete i;
+    if (T(R.room_persistent)) {
+      auto& s = stash[(int)R.room]; s.left = std::make_shared<Left>(); s.left->tiles = std::move(tiles); s.left->hidden = std::move(layerHidden); s.left->vars = R;
+      std::vector<Instance*> alive; for (auto* i : rest) if (!i->dead) alive.push_back(i);
+      copyInst(alive, s.left->inst); for (auto* i : rest) delete i;
+    } else for (auto* i : rest) delete i;
     rt_set_live(keep, 0);
   }
   static const std::vector<int> FRESH = [] { std::vector<int> v; for (int k = 0; k < N_room; k++) for (auto* n : {"rmScore", "rmChapter", "rmMCChapter"}) if (!strcmp(NAMES_room[k], n)) v.push_back(k); return v; }();
-  if (std::count(FRESH.begin(), FRESH.end(), r)) { for (auto& s : stash) for (auto* i : s.second.inst) delete i; stash.clear(); }      // a level or a home is over: nothing leads back to its rooms, and kept with every checkpoint they would fill the PSP's memory within one long session
+  if (std::count(FRESH.begin(), FRESH.end(), r)) { dropSaves(); stash.clear(); }      // a level or a home is over: nothing leads back to its rooms, and kept with every checkpoint they would fill the PSP's memory within one long session
+  sweepPaths(); sweepGrids();
   started = true; here = &rooms[r]; R.room = (float)r; R.room_width = (float)here->w; R.room_height = (float)here->h; R.room_speed = (float)here->speed; R.room_persistent = (float)here->persistent; R.view_enabled = (float)here->views; R.background_color = (float)here->colour; R.background_showcolor = (float)here->showcolour; R.view_current = 0;
   for (int i = 0; i < 8; i++) {
     auto& v = here->view[i]; R.view_visible[i] = v.visible; R.view_xview[i] = v.x; R.view_yview[i] = v.y; R.view_wview[i] = v.w; R.view_hview[i] = v.h; R.view_xport[i] = v.px; R.view_yport[i] = v.py; R.view_wport[i] = v.pw; R.view_hport[i] = v.ph; R.view_angle[i] = 0; R.view_object[i] = v.obj; R.view_hborder[i] = v.hb; R.view_vborder[i] = v.vb;
@@ -478,7 +545,9 @@ static void enter(int r) {
   }
   stillLayout(); gfxMouse(); auto f = stash.find(r);
   if (f != stash.end()) {                                          // back in a persistent room: it carries on as it was
-    auto l = rt_all(); l.insert(l.end(), f->second.inst.begin(), f->second.inst.end()); std::stable_sort(l.begin(), l.end(), [](Instance* a, Instance* b) { return a->id < b->id; }); rt_set_live(l, 0); tilesVer++; tiles = f->second.left->tiles; layerHidden = f->second.left->hidden;
+    auto l = rt_all(); const Kept& k = f->second.left->inst; for (size_t i = 0; i < k.size(); i++) l.push_back(new Instance(*k.look(i)));
+    std::stable_sort(l.begin(), l.end(), [](Instance* a, Instance* b) { return a->id < b->id; }); rt_set_live(l, 0); tilesVer++;
+    if (f->second.left.use_count() == 1) { tiles = std::move(f->second.left->tiles); layerHidden = std::move(f->second.left->hidden); } else { tiles = f->second.left->tiles; layerHidden = f->second.left->hidden; }
     EngineVars& o = f->second.left->vars; memcpy(R.view_xview, o.view_xview, sizeof(float) * 8 * 13); stash.erase(f);
   } else {
     readRoom(*here); tilesVer++; tiles = here->tile; layerHidden.clear(); std::vector<std::pair<Instance*, int>> made;
@@ -497,8 +566,13 @@ static std::string pendSave;
 static struct { const Save* of = nullptr; std::vector<std::pair<const Kept*, int>> from; std::vector<Instance*> inst; bool wait = false; } ready;      // from: the room's instances, then those of the stored rooms
  static std::vector<Instance*> old;
 static Instance* fresh_(size_t k) { return new Instance(*ready.from[k].first->look(ready.from[k].second)); }
-static void readyFor(const Save* s) { ready.of = s; ready.from.clear(); auto add = [](const Kept& k) { for (size_t i = 0; i < k.size(); i++) ready.from.push_back({&k, (int)i}); }; add(s->inst); for (auto& k : s->stash) add(k.second->inst); ready.inst.reserve(ready.from.size()); ready.wait = smallMemory && rt_free && rt_free() < (int)(ready.from.size() * 1100) + (1 << 20); }      // wait: memory is too short for a spare copy, the restart will make it
+static void readyFor(const Save* s) { ready.of = s; ready.from.clear(); auto add = [](const Kept& k) { for (size_t i = 0; i < k.size(); i++) ready.from.push_back({&k, (int)i}); }; add(s->inst); ready.inst.reserve(ready.from.size()); ready.wait = smallMemory && rt_free && rt_free() < (int)(ready.from.size() * 1100) + (1 << 20); }      // wait: memory is too short for a spare copy, the restart will make it
 static void readyDrop() { old.insert(old.end(), ready.inst.begin(), ready.inst.end()); ready.inst.clear(); ready.of = nullptr; }
+static void dropSaves() {
+  if (ready.of) readyDrop();
+  for (auto& k : saves) if (Save* s = k.second) gone.push_back(s);
+  saves.clear(); files.erase("tempsave.sav"); files.erase("restart.dat"); filesVer++;
+}
 static void readyStep() {
   if (!gone.empty()) freeSaves(15);
   for (int k = 0; k < 40 && !old.empty(); k++) { delete old.back(); old.pop_back(); }
@@ -506,27 +580,25 @@ static void readyStep() {
 }
 float game_save(const Str& n) {
   Save*& s = saves[key(n)]; if (ready.of) readyDrop(); if (s) { gone.push_back(s); if (smallMemory && rt_free && rt_free() < 2 << 20) freeSaves(1 << 30); } s = new Save; copyInst(rt_all(), s->inst); s->g = G; surfaceNames(&s->g, sizeof(Globals), s->names); s->r = R; s->tiles = tiles; s->hidden = layerHidden; s->room = (int)R.room; s->song = musSong; s->next = rt_next_id();
-  for (auto& k : stash) { Left& l = *k.second.left; if (!l.packed) l.packed = true, copyInst(k.second.inst, l.inst); s->stash[k.first] = k.second.left; }
-  readyFor(s); files[key(n)] = "checkpoint"; return 0;
-}
-static void sweepGrids() {      // the game makes one at every room start, keeps it in the global `grid` and never frees one
-  std::vector<bool> held(grids.size()); auto hold = [&](float g) { if (g >= 0 && g < held.size()) held[(int)g] = true; }; hold(G.v_grid); for (auto& k : saves) if (k.second) hold(k.second->g.v_grid); for (size_t i = 0; i < grids.size(); i++) if (!held[i]) std::vector<uint8_t>().swap(grids[i].c), grids[i].w = grids[i].h = 0;
+  for (auto& k : stash) s->stash[k.first] = k.second.left;
+  readyFor(s); files[key(n)] = "checkpoint"; sweepPaths(); sweepGrids(); return 0;
 }
 static void sweepSurfaces(bool loaded = false) {                                       // everything that can still name a surface: globals, live and stored instances, checkpoints
   if (!surfaceCount()) return; std::vector<uint32_t> m; auto add = [&](const void* p, size_t n) { surfaceNames(p, n, m); }; auto known = [&](const std::vector<uint32_t>& v) { m.insert(m.end(), v.begin(), v.end()); };
-  if (!loaded) { add(&G, sizeof G); for (auto* i : rt_all()) i->blocks(add); for (auto& k : stash) { Left& l = *k.second.left; if (!l.packed && !l.named) { l.named = true; for (auto* i : k.second.inst) i->blocks([&](const void* p, size_t n) { surfaceNames(p, n, l.names); }); } known(l.packed ? l.inst.names : l.names); } }      // just loaded: all of it is a copy of a checkpoint
+  if (!loaded) { add(&G, sizeof G); for (auto* i : rt_all()) i->blocks(add); for (auto& k : stash) if (k.second.left) known(k.second.left->inst.names); }      // just loaded: all of it is a copy of a checkpoint
   for (auto& k : saves) if (Save* s = k.second) { known(s->names); known(s->inst.names); for (auto& q : s->stash) known(q.second->inst.names); } surfaceSweep(m);
 }
 float game_load(const Str& n) { if (saves.count(key(n))) { pend = LOAD; pendFile = key(n); } else rt_warn("game_load: no such save"); return 0; }
 static void load(const Save& s) {
-  if (ready.of != &s) readyDrop(); old.insert(old.end(), rt_all().begin(), rt_all().end()); for (auto& k : stash) for (auto* i : k.second.inst) old.push_back(i); stash.clear();
+  if (ready.of != &s) readyDrop(); old.insert(old.end(), rt_all().begin(), rt_all().end()); stash.clear();
   if (!ready.of) readyFor(&s); if (ready.wait) { for (auto* i : old) delete i; old.clear(); }      // memory is short: no second set of objects beside the old one
   std::vector<Instance*> all_; all_.swap(ready.inst); for (size_t k = all_.size(); k < ready.from.size(); k++) all_.push_back(fresh_(k)); ready.inst.reserve(ready.from.size());
-  std::vector<Instance*> l(all_.begin(), all_.begin() + s.inst.size()); size_t at = s.inst.size(); rt_set_live(l, s.next); float t = R.current_time; G = s.g; R = s.r; R.current_time = t; runsStale = true; if (!(tiles == s.tiles)) { tilesVer++; tiles = s.tiles; } layerHidden = s.hidden; here = &rooms[s.room]; stillLayout();
-  for (auto& k : s.stash) { auto& d = stash[k.first]; d.left = k.second; d.inst.assign(all_.begin() + at, all_.begin() + at + k.second->inst.size()); at += k.second->inst.size(); }
+  std::vector<Instance*> l(all_.begin(), all_.begin() + s.inst.size()); rt_set_live(l, s.next); float t = R.current_time; G = s.g; R = s.r; R.current_time = t; runsStale = true; if (!(tiles == s.tiles)) { tilesVer++; tiles = s.tiles; } layerHidden = s.hidden; here = &rooms[s.room]; stillLayout();
+  for (auto& k : s.stash) stash[k.first].left = k.second;
+  sweepPaths(); sweepGrids();
 }
 void gameStart() { index(); static Input none; input = &none; gfxMouse(); G = fresh; if (pauseRoom() < N_room) readRoom(rooms[pauseRoom()]); enter(0); }
-int stashed() { int n = 0; for (auto& s : stash) n += (int)s.second.inst.size(); return n; }      // tests
+int stashed() { int n = 0; for (auto& s : stash) if (s.second.left) n += (int)s.second.left->inst.size(); return n; }      // tests
 static void settlePending() {
   for (int n = 0; pend && pend != END && n < 20; n++) {
     int p = pend; pend = NONE;
@@ -537,7 +609,7 @@ static void settlePending() {
       load(*saves[pendFile]), sweepSurfaces(true); if (pendFile == key("restart.dat") && musSong != saves[pendFile]->song) { if (saves[pendFile]->song < 0) musStop(); else audio_play_sound(G.v_currentsong, 100, 1); }      // Restart from a home, a shop or a boss: its song went on in the chapter's first room
     }
     else { for (size_t k = 0; k < playing.size(); k++) if (playing[k].until == 0x7fffffff) { sndStop(playBase + (int)k); playing[k].until = 0; }      // the police siren went on in the menu
-      for (auto* i : rt_all()) delete i; for (auto& k : stash) for (auto* i : k.second.inst) delete i; stash.clear(); rt_set_live({}, 0); started = false; enter(0); } note("now in");
+      for (auto* i : rt_all()) delete i; stash.clear(); dropSaves(); rt_clear_lists(); G.v_listsready = G.v_bonuslist = G.v_roomlist = G.v_showlist = 0; rt_set_live({}, 0); surfaceSweep({}); started = false; enter(0); } note("now in");
   }
 }
 // ---- one step
@@ -601,6 +673,6 @@ uint32_t stateHash() {
 }
 // long session test: a new game in the same run, as if the title screen had been reached again. Checkpoints and all memory stay as they are
 void testReset() {
-  for (auto& p : playing) p.until = 0; for (auto* i : rt_all()) delete i; for (auto& k : stash) for (auto* i : k.second.inst) delete i; stash.clear(); rt_set_live({}, 100001); started = false; pend = NONE; before = Input(); held = Input(); stamp = 0;
-  static std::map<std::string, std::string> f0; static bool got; if (!got) got = true, f0 = files; files = f0; G = fresh; R = EngineVars(); rs = 0x12345678; frameNo = 0; enter(0);
+  for (auto& p : playing) p.until = 0; for (auto* i : rt_all()) delete i; stash.clear(); dropSaves(); rt_clear_lists(); rt_set_live({}, 100001); started = false; pend = NONE; before = Input(); held = Input(); stamp = 0;
+  static std::map<std::string, std::string> f0; static bool got; if (!got) got = true, f0 = files; files = f0; G = fresh; R = EngineVars(); rs = 0x12345678; frameNo = 0; sweepPaths(); sweepGrids(); surfaceSweep({}); enter(0);
 }

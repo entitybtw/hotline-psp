@@ -167,10 +167,10 @@ void InstanceBase::set_depth(float v) { if (v != depth) redraw(); depth = v; }
 float motion_add(Instance* s, Instance*, float d, float v) { s->hspeed += lengthdir_x(v, d); s->set_vspeed(s->vspeed + lengthdir_y(v, d)); return 0; }
 // ---- lists
 static std::vector<std::vector<Var>*> ls;
-void rt_clear_lists() { for (auto* l : ls) delete l; ls.clear(); }
-static std::vector<Var>* L(float i) { if (i >= 0 && i < ls.size() && ls[(int)i]) return ls[(int)i]; rt_warn("missing list"); static std::vector<Var> z; z.clear(); return &z; }
+void rt_clear_lists() { for (auto* l : ls) delete l; std::vector<std::vector<Var>*>().swap(ls); }
+static std::vector<Var>* L(float i) { if (i >= 0 && i < (int)ls.size() && ls[(int)i]) return ls[(int)i]; rt_warn("missing list"); static std::vector<Var> z; z.clear(); return &z; }
 float ds_list_create() { for (size_t i = 0; i < ls.size(); i++) if (!ls[i]) { ls[i] = new std::vector<Var>; return (float)i; } ls.push_back(new std::vector<Var>); return (float)ls.size() - 1; }
-float ds_list_destroy(float i) { auto* l = L(i); if (i >= 0 && i < ls.size() && ls[(int)i]) { delete l; ls[(int)i] = nullptr; } return 0; }
+float ds_list_destroy(float i) { if (i >= 0 && i < (int)ls.size() && ls[(int)i]) { delete ls[(int)i]; ls[(int)i] = nullptr; } else L(i); return 0; }
 float ds_list_add(float i, const Var& v) { L(i)->push_back(v); return 0; }
 float ds_list_clear(float i) { L(i)->clear(); return 0; }
 float ds_list_size(float i) { return (float)L(i)->size(); }
