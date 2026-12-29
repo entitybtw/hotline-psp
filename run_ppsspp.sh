@@ -18,6 +18,6 @@ cd "$(dirname "$0")"; LOG=build/run/ppsspp_$1${SMALL:+_small}.log; . tools/small
 # one start at a time, a second apart: an emulator that starts while another sets up its graphics takes that for a failed driver and switches to OpenGL, whose pictures differ slightly
 L=build/run/starting; for i in $(seq 1 60); do mkdir $L 2>/dev/null && break; sleep .5; done; (sleep 1.2; rmdir $L 2>/dev/null) &
 if [ -z "$PPSSPP_GUI" ] && H=$(command -v PPSSPPHeadless 2>/dev/null); then H="$H --memstick $HOME/.config/ppsspp/PSP"
-else E=/Applications/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL; [ -x "$E" ] || E=${PPSSPP_BIN:-$(command -v PPSSPPSDL 2>/dev/null)}; [ -n "$E" ] && [ -x "$E" ] || { echo "PPSSPP not found (set PPSSPP_BIN)"; exit 1; }; H="$E"; fi
+else E=${PPSSPP_BIN:-/Applications/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL}; [ -x "$E" ] || E=$(command -v PPSSPPSDL 2>/dev/null); [ -n "$E" ] && [ -x "$E" ] || { echo "PPSSPP not found (set PPSSPP_BIN)"; exit 1; }; H="$E"; fi
 $H $X $D/EBOOT.PBP > $LOG 2>&1 & P=$!; trap "kill $P 2>/dev/null" EXIT
 for i in $(seq 1 $((${2:-60}*2))); do sleep .5; grep -q "$N\|cannot load" $D/log.txt 2>/dev/null && break; kill -0 $P 2>/dev/null || { echo "PPSSPP quit"; break; }; done; kill $P 2>/dev/null; for k in 1 2 3 4 5 6; do kill -0 $P 2>/dev/null || break; sleep .5; done; kill -9 $P 2>/dev/null; echo "ran ~$((i/2)) s"; cat $D/log.txt

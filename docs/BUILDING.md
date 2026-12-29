@@ -41,5 +41,5 @@ It builds the game, packs the zip and publishes it. It refuses if the repository
 |---|---|
 | The engine | `runtime/` |
 | Translator and converters | `tools/`; our changes to the game's code are in `tools/project.py` |
-| Tests | `./check_all.sh` (quick) and `./check_all.sh full`. They use `PPSSPPHeadless` when installed (no window, no sound), otherwise PPSSPP in Applications |
+| Tests | `./check_all.sh` (quick) and `./check_all.sh full`. They use `PPSSPPHeadless` when installed (no window, no sound), otherwise `PPSSPP_BIN` or PPSSPP in Applications |
 | Plan, history and measurements | [PLAN.md](../PLAN.md), [RESULTS.md](../RESULTS.md), [PSP1000.md](../PSP1000.md) |

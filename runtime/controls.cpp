@@ -135,7 +135,7 @@ void controlsLoad() {
       if (id >= 0 && id < CUSTOM_MAX && a >= 0 && a < LAYOUTS) custom[id] = {true, a, ""};
     } else if (!strcmp(kind, "bind")) {
       unsigned mask = 0;
-      if (sscanf(line.c_str(), "bind %d %d %x", &id, &a, &mask) == 3 && id > CLASSIC && id < PRESET_TOTAL && a >= 0 && a < ACT_COUNT) {
+      if (sscanf(line.c_str(), "bind %d %d %x", &id, &a, &mask) == 3 && id >= CLASSIC && id < PRESET_TOTAL && a >= 0 && a < ACT_COUNT) {
         overrideHas[id][a] = true; overrideMask[id][a] = mask & ALL_BUTTONS;
       }
     }

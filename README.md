@@ -21,7 +21,7 @@ Not an emulator, not a stream: the original game code, translated to C++, on a n
 
 - **All 20 chapters**, with masks, weapons, combos, grades, bosses, the biker's story and the puzzle ending
 - **Music and sound**: 22 songs and all effects
-- **Made for the PSP's buttons**: three layouts, lock-on, optional aim assist, and PSP button prompts throughout the game
+- **Made for the PSP's buttons**: three layouts, buttons you can change, lock-on, optional aim assist, and PSP button prompts throughout the game
 - **Saves and sleep mode**: put the PSP to sleep in the middle of a level, and the game pauses when it wakes
 - **Small**: 113 MB in total, nearly all of it music. The program and all other data take about 10 MB
 

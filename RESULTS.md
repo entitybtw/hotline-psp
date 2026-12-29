@@ -485,3 +485,9 @@ The change above only made the calculations faster. The PSP model and PPSSPP do 
 - Checked in PPSSPP with a throwaway build that held the game up for 3 ms after every refresh: 12300 of 12300 pictures changed at the refresh, none missed. 0 of 207 checksums differ.
 - The log line "refresh noticed too late N times" counts the moments that would have torn before.
 - Not tearing, and unchanged: the scan lines jump to a random place at every step (as in the original), and with the view tilted by a degree or so, straight lines get steps of one point that wander along.
+
+### Pull requests of entitybtw (2026-12-29, PPSSPP only)
+Merged: #4 (change the buttons, own layouts), #7 (score and ammo text with upright letters), #8 (title music), #11 (`trace` file, room for tall surfaces), #13 (every locked chapter says LOCKED), #14 (sound ends cleanly), #17 (tests with PPSSPPHeadless), #18 (memory of paths, grids, checkpoints and lists).
+- Changed after merging: bindings of CLASSIC were saved but dropped at the next start; `PPSSPP_BIN` now goes before the PPSSPP in Applications; `data/gmx` is as published again (the branches had taken the full stops from the part titles, and make_port.command then no longer accepts the copy: `tools/source.sha256`).
+- Path numbers begin with 1 now, so the first path of a run no longer counts as none: of the 40 recordings made with v1.3, only c4 (1) and c7 (4 checksums) differ, the two check_long.sh knew about.
+- Checks: 20 chapters played and 20 cleared, on the Mac and in PPSSPP (chapters with 32 MB, clears with 24 MB), 159 rooms, random buttons with the memory checker, collisions, 164 pictures in both renderers, 20 button scripts with both memory sizes, 187 minutes in one run with 24 MB (least free 5253 KB): all passed. The system keyboard for layout names was opened, used and closed in PPSSPP. Nothing of this has run on a real PSP yet.
