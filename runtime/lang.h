@@ -10,6 +10,7 @@ int langFind(const char* codeOrName); // index or -1
 int langNowIndex();
 void langSetIndex(int i);       // switch language and its font variants
 int langFont(int f);            // font resource in the current language
+int langFontIntl(int f);        // current language variant, or the international one for English/base fonts
 int utf8Decode(const char*& p); // one code point, advances p
 void utf8Append(std::string& o, int cp);
 // GML functions (builtins.txt)

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project, psp_art
+import achievements as ach
 import numpy as np
 from PIL import Image
 
@@ -50,6 +51,21 @@ def add(a):
 
 def load(f):
     return np.array(Image.open(f).convert("RGBA"))
+
+
+def glyph_ink(a, g):
+    """Vertical ink range inside a glyph's atlas cell, relative to the cell top; empty when the cell has no ink."""
+    x, y, w, h = g[1:5]
+    if w <= 0 or h <= 0:
+        return 0, 0
+    rows = np.flatnonzero((a[y : y + h, x : x + w, 3] != 0).any(axis=1))
+    return (int(rows[0]), int(rows[-1]) + 1) if len(rows) else (0, 0)
+
+
+def write_glyphs(a, gl):
+    for x in gl:
+        y0, y1 = glyph_ink(a, x)
+        I(*(tuple(x) + (y0, y1)))
 
 
 col = lambda s: int(s) & 0xFFFFFF
@@ -108,26 +124,31 @@ for n in B:
     a = load(G + "/background/images/" + n + ".png")
     I(a.shape[1], a.shape[0], add(a))
 NF = len(p.res["font"])
-I(NF + len(LANGVAR))
+# The achievement icons ride in the font table as 64x64 pictures with no glyphs: the PSP exporter
+# already turns every font picture into a texture and the runtime can draw them by font index.
+I(NF + len(LANGVAR) + ach.ICON_FONTS)
 for n in p.res["font"]:
     r = ET.parse(p.font_files[n]).getroot()
     a = load(G + "/fonts/" + r.findtext("image"))
     gl = [tuple(int(x.get(k)) for k in ("character", "x", "y", "w", "h", "shift", "offset")) for x in r.iter("glyph")]
     a, gl = psp_art.font(n, a, gl)
     I(a.shape[1], a.shape[0], add(np.ascontiguousarray(a)), len(gl), int(r.findtext("size")))
-    for x in gl:
-        I(*x)
+    write_glyphs(a, gl)
 for i, v in enumerate(LANGVAR):
     base = p.res["font"].index(v["base"]) if v["base"] in p.res["font"] else -1
     a = load(v["path"])
     gl = v["glyphs"]
     a, gl = psp_art.font(v["base"], a, gl)
     I(a.shape[1], a.shape[0], add(np.ascontiguousarray(a)), len(gl), 0)
-    for x in gl:
-        I(*x)
+    write_glyphs(a, gl)
     if base >= 0:
         m = LANGMAP.setdefault(base, [-1, -1])
         m[0 if v["suffix"] == "_INT" else 1] = NF + i
+for a in ach.ACHIEVEMENTS:
+    im = np.asarray(ach.unlocked_icon(a["api"]).convert("RGBA"), dtype=np.uint8)
+    I(64, 64, add(np.ascontiguousarray(im)), 0, 0)
+im = np.asarray(ach.locked_icon().convert("RGBA"), dtype=np.uint8)
+I(64, 64, add(np.ascontiguousarray(im)), 0, 0)
 I(len(p.res["sound"]))
 for n in p.res["sound"]:
     f = G + "/sound/audio/" + n + ".wav"
@@ -235,6 +256,7 @@ def write_lang(out):
 
 
 write_lang(out)
+ach.write_bin(out + "/ach.bin")
 open(out + "/rooms.bin", "wb").write(b"".join(RM))
 open(out + "/meta.bin", "wb").write(b"".join(M))
 open(out + "/pix.bin", "wb").write(b"".join(pix))

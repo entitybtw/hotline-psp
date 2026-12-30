@@ -206,6 +206,17 @@ void langSetIndex(int i) {
 int langFont(int f) {
   return f >= 0 && f < (int)fontRedirect.size() ? fontRedirect[f] : f;
 }
+int langFontIntl(int f) {
+  if (!langReady)
+    makeFallback();
+  int g = langFont(f);
+  if (g != f)
+    return g;
+  for (auto& m : fontMaps)
+    if (m.base == f && m.intl >= 0 && m.intl < (int)fonts.size())
+      return m.intl;
+  return f;
+}
 float lang_now() {
   return (float)langNowIndex();
 }

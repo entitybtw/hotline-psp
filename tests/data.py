@@ -38,7 +38,7 @@ def meta(b):
     m = {}
     m["spr"] = [(h := I(10), [I(6) for _ in range(h[4])]) for _ in range(I(1)[0])]
     m["bg"] = [I(3) for _ in range(I(1)[0])]
-    m["font"] = [(h := I(5), [I(7) for _ in range(h[3])]) for _ in range(I(1)[0])]
+    m["font"] = [(h := I(5), [I(9) for _ in range(h[3])]) for _ in range(I(1)[0])]
     m["snd"] = I(I(1)[0])
     m["room"] = [(I(8), I(96), I(80), I(3)) for _ in range(I(1)[0])]
     m["tail"] = b[c.at :]

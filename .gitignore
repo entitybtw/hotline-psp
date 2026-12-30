@@ -1,5 +1,9 @@
+# Open work of the maintainer: local, never committed (docs/NEXT.md)
+/docs/NEXT.md
+
 /* They are generated from the licensed game */
 /data/lang/
+/data/ach/
 # made by the builder and the tests
 /build/
 /data/pack/

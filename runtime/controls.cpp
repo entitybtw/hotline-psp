@@ -17,7 +17,7 @@ static const struct {
     {"l", P_L},         {"r", P_R},           {"triangle", P_TRIANGLE}, {"circle", P_CIRCLE},
     {"cross", P_CROSS}, {"square", P_SQUARE}, {"start", P_START},       {"select", P_SELECT},
 };
-// ---- presets: 4 built in plus CUSTOM_MAX slots made in the editor, stored in files["controls.dat"]
+// ---- presets: 3 built in plus CUSTOM_MAX slots made in the editor, stored in files["controls.dat"]
 // controls.dat layout:
 //   HMCONTROLS2
 //   custom <slot> <base-layout>          one line for each created preset
@@ -81,7 +81,7 @@ static Scheme baseScheme(int layout, bool assist) {
     if (assist)
       s.assist = 24, s.nub = 14;
   } else if (assist)
-    s.assist = 24, s.nub = 14, s.wait = 4, s.snap = 60; // the hidden legacy scheme, kept for old recordings and tests
+    s.assist = 24, s.nub = 14, s.wait = 4, s.snap = 60; // Classic, the first scheme
   return s;
 }
 static unsigned actionGet(const Scheme& s, int action) {
@@ -159,7 +159,7 @@ int layoutNext(int from, int dir) {
   int step = dir < 0 ? -1 : 1;
   for (int k = 1; k <= PRESET_TOTAL; k++) {
     int j = ((from + step * k) % PRESET_TOTAL + PRESET_TOTAL) % PRESET_TOTAL;
-    if (j != CLASSIC && (j < LAYOUTS || layoutCustom(j))) // CLASSIC is the hidden legacy scheme, never offered
+    if (j < LAYOUTS || layoutCustom(j))
       return j;
   }
   return from;
@@ -167,6 +167,12 @@ int layoutNext(int from, int dir) {
 Scheme schemeOf(int layout, bool assist) {
   int base = layoutBase(layout);
   Scheme s = baseScheme(base, assist);
+  if (s.iso) {
+    bool stick = ((s.swap != 0) != (padStick != 0));
+    s.swap = stick ? 1 : 0;
+    s.stick = stick ? 1 : 0;
+  } else
+    s.stick = padStick != 0;
   if (layout >= 0 && layout < PRESET_TOTAL)
     for (int a = 0; a < ACT_COUNT; a++)
       if (overrideHas[layout][a])
@@ -212,10 +218,10 @@ void controlsLoad() {
       continue;
     if (!strcmp(kind, "custom")) {
       if (id >= 0 && id < CUSTOM_MAX && a >= 0 && a < LAYOUTS)
-        custom[id] = {true, a == CLASSIC ? MODERN : a, ""}; // presets made on the removed Classic base use Modern
+        custom[id] = {true, a, ""};
     } else if (!strcmp(kind, "bind")) {
       unsigned mask = 0;
-      if (sscanf(line.c_str(), "bind %d %d %x", &id, &a, &mask) == 3 && id > CLASSIC && id < PRESET_TOTAL && a >= 0 &&
+      if (sscanf(line.c_str(), "bind %d %d %x", &id, &a, &mask) == 3 && id >= CLASSIC && id < PRESET_TOTAL && a >= 0 &&
           a < ACT_COUNT) {
         overrideHas[id][a] = true;
         overrideMask[id][a] = mask & ALL_BUTTONS;

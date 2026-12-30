@@ -224,10 +224,10 @@ def _score_draw(t):
 
 CHANGES[("script", "scrScoreDraw")] = _score_draw
 CHANGES[("objEffectorHouse", (8, "0"))] = once('"R TO RESTART!"', _XIO)
-# title menu: Start, Continue, Options (Controls, Volume and Language inside), Exit. No leaderboards; volume is kept when its page is left
+# title menu: Start, Continue, Achievements, Options (Controls, Volume and Language inside), Exit. No leaderboards; volume is kept when its page is left
 CHANGES[("script", "scrInitMainMenu")] = once(
     'alt[2] = "LEADERBOARDS";\nalt[3] = "OPTIONS";\nalt[4] = "EXIT GAME";\nselectionMax = 4;',
-    'alt[2] = "OPTIONS";\nalt[3] = "EXIT GAME";\nselectionMax = 3;',
+    'alt[2] = prompt("achievements");\nalt[3] = "OPTIONS";\nalt[4] = "EXIT GAME";\nselectionMax = 4;',
 )
 CHANGES[("script", "scrInitMenuOptions")] = lambda t: """scrMainMenuReset();
 alt[0] = "CONTROLS";
@@ -250,10 +250,20 @@ if (select == 1 && level == 0) {
     room = rmLevelSelect;
 }
 
-if (select == 3 && level == 0) {
+if (select == 2 && level == 0) {
+    ach_open();
+}
+
+if (select == 4 && level == 0) {
     game_end();
 }
 """
+
+
+# progress/achievements are local and always on (the Steam DLL is not used on the PSP)
+CHANGES[("script", "SteamSetAchievement")] = lambda t: "return ach_unlock(argument0);\n"
+CHANGES[("script", "SteamIncStat")] = lambda t: "ach_inc_stat(argument0, argument1);\n"
+CHANGES[("script", "SteamCheckFinal")] = lambda t: "return ach_check_final();\n"
 
 
 def _menu_cross(t):
@@ -275,12 +285,15 @@ def _menu_cross(t):
         file_delete(working_directory + "\\skip");
     }""",
         """    if select = 2 {
+        fade = 1;
+    }
+    if select = 3 {
         level = 1
         select = 0
         scrInitMenuOptions();
         exit
     }
-    if select = 3 {
+    if select = 4 {
         fade = 1;
         file_delete(working_directory + "\\skip");
     }""",
@@ -389,7 +402,7 @@ switch (level) {
     default:
         file_delete(working_directory+"\\skip"); 
         fade=1;
-        select=3;
+        select=4;
         break;
 }""",
 )(t)
@@ -414,7 +427,6 @@ _LANG_PAGE = (
 def _title_menu(t):
     t = every(
         ("if level = 1 {\n    repeat(5) {", "if level = 1 {\n    repeat(3) {"),
-        ("if level = 0 {\n    repeat(5) {", "if level = 0 {\n    repeat(4) {"),
     )(t)
     return once(
         "draw_set_blend_mode(bm_normal)\n\nif coldir > 90 {",
@@ -535,7 +547,7 @@ def _crisp_house(t):
 
 
 _then(("objEffectorHouse", (8, "0")), _crisp_house)
-# the Controls page: everything on one page instead of one move at a time, in the page's own colours; the man in the middle goes through his weapons. Left and right change the preset, CROSS the aim assist, SQUARE opens the in-game binding editor, where TRIANGLE copies the bindings into a new custom preset
+# the Controls page: everything on one page instead of one move at a time, in the page's own colours; the man in the middle goes through his weapons. Left and right change the preset, up and down what aims (buttons or stick), CROSS the aim assist, SQUARE opens the in-game binding editor, where TRIANGLE copies the bindings into a new custom preset
 _ROWS = [
     ("walkname", 'prompt("walk")'),
     ("aimname", 'prompt("aim")'),
@@ -745,6 +757,9 @@ def _page(t):
     )
     second = (
         '"'
+        + B.UP
+        + B.DOWN
+        + ' "+string_upper(prompt("sticklabel"))+" "+string_upper(prompt("stick"))+"    '
         + B.CROSS
         + ' "+string_upper(prompt("assistlabel"))+" "+string_upper(prompt("assist"))+"    '
         + B.CIRCLE
@@ -803,11 +818,11 @@ CHANGES[("objShowControls", (9, "1"))] = lambda t: "exit"  # no key setup on the
 
 
 def _editor_up(t):
-    return "if fade=1 exit\nif edopen=0 exit\nif wait>0 exit\nwait=2\nif edact>0 edact-=1 else edact=8\n"
+    return "if fade=1 exit\nif wait>0 exit\nif edopen=0 {wait=3 delask=0 layout_aim() exit}\nwait=2\nif edact>0 edact-=1 else edact=8\n"
 
 
 def _editor_down(t):
-    return "if fade=1 exit\nif edopen=0 exit\nif wait>0 exit\nwait=2\nif edact<8 edact+=1 else edact=0\n"
+    return "if fade=1 exit\nif wait>0 exit\nif edopen=0 {wait=3 delask=0 layout_aim() exit}\nwait=2\nif edact<8 edact+=1 else edact=0\n"
 
 
 def _editor_square(t):
@@ -864,6 +879,10 @@ EXTRA_EVENTS = {
         (9, "69"): _LANG_NEXT,
     },
 }
+# points for a kill are multiplied by 1 + the armed enemies who have noticed the player. The source kept the 1 as a
+# comment (objSurfacer: //global.factor=1) and its new script began with 0: "+0pts" with nobody alerted, and 400 taken
+# away where one is subtracted again
+CHANGES[("script", "scrGetFactor")] = once("var factor = 0;", "var factor = 1;")
 # music fades: this version of the source adds a hundredth of the asked volume instead of multiplying (the line for its older sound library, still there as a comment, multiplies)
 CHANGES[("script", "sxeasy_setVolume")] = once(
     "audio_sound_gain(global.currentsong,(argument0/100)+global.mvol,0)",

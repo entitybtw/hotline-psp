@@ -3,6 +3,7 @@
 #include "game.h"
 #include <string>
 #include <vector>
+struct Input;
 struct Frame {
   short x, y, w, h;
   int pix, mask;
@@ -20,6 +21,7 @@ struct Image {
 };
 struct Glyph {
   int ch, x, y, w, h, shift, offset;
+  int inkTop = 0, inkBot = 0; // ink rows inside the cell (bot exclusive); empty cell: both 0
 };
 struct Font {
   Image img;
@@ -71,6 +73,10 @@ extern int frameNo;
 extern void (*rt_log)(const char*);
 extern void (*rt_profile)(int obj, int type, bool enter);
 bool loadPack(const char* dir);
+void achLoadPack(const char* dir);
+void achLoadState();
+bool achStep(const Input& in);
+void achDraw();
 uint8_t* loadFile(const std::string& base, size_t& size);
 bool readRoomData(const std::string& dir, int room, int at, void* out, size_t size);
 int pauseRoomId();

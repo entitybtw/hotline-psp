@@ -9,7 +9,8 @@ Needs a PSP with custom firmware and about 115 MB on the memory card.
 
 Always copy EBOOT.PBP and the data folder together: they belong to the same version.
 
-Controls: MODERN (default), D-PAD and custom presets, on the Controls page of the title screen.
+Controls: MODERN (default), CLASSIC, D-PAD and custom presets, on the Controls page of the title screen.
+Left / Right cycles presets; Up / Down chooses what aims (buttons or stick); Cross toggles aim assist; Square edits buttons; Triangle makes a custom preset.
 Languages: Options > Language.
 After sleep the game comes back paused if you were in a level.
 Progress is saved after each chapter. Switching the PSP off in the middle of a chapter loses that chapter; sleep does not.

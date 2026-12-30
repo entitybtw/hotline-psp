@@ -42,6 +42,11 @@ void beWarmPicture(int pix); // unpack the sheets of a picture (a font) now inst
 void gfxWarmFont(int font);  // unpack the sheets of one of the game's fonts, in the current language
 void gfxWarmPauseFonts();    // unpin old language fonts, then unpack the pause menu's fonts
 void beClearPinned();
+// the runtime's own screens (achievements and their pop-up) draw with the game's fonts and textures
+void gfxAchBegin();
+void gfxAchEnd();
+void gfxDrawIcon(int fontIdx, float x, float y, float w, float h, int tint, float alpha);
+float gfxTextWidth(int fontId, const char* s);
 // The credits' light. The game keeps two layers, three times the room's size, and every step lays them over each other,
 // a little larger; only every ninth point is ever seen. The Mac does exactly that, smooth scaling included. The PSP
 // does the same sum at the room's size, see gfx_ge.cpp. text: the surface with the names, drawn exactly (its alpha in a

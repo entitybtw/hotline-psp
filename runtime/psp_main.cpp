@@ -370,9 +370,9 @@ static uint32_t drawTime() {
   return tDraw > gs.wait + gs.shot ? tDraw - gs.wait - gs.shot : 0;
 } // nothing is drawn in a step that leaves the room; test screenshots are not drawing
 // the layout chosen on the Controls page and kept with the progress; the first time MODERN with aim assist.
-// controls.txt (or controls.ini) next to the EBOOT: a "layout modern|dpad" to start with, "language
-// english|french|...|ru..." and single settings ("assist 15", "lock triangle", "aim_up square") that always count (see
-// controls.h)
+// controls.txt (or controls.ini) next to the EBOOT: a "layout classic|modern|dpad" to start with, "language
+// english|french|...|ru..." and single settings ("assist 15", "lock triangle", "aim_up square", "aimstick 1") that
+// always count (see controls.h)
 static void schemeRead(bool start) {
   controlsLoad();
   if (start && !layoutSaved())
@@ -389,8 +389,8 @@ static void schemeRead(bool start) {
       else if (!strcmp(k, "layout")) {
         if (start) {
           int c = v[0];
-          if (c == 'm' || c == 'c' || c == 'd') // "classic" is the old name, now the Modern preset without assist
-            padLayout = c == 'd' ? DPAD : MODERN, padAssist = c != 'c';
+          if (c == 'm' || c == 'c' || c == 'd')
+            padLayout = c == 'm' ? MODERN : c == 'd' ? DPAD : CLASSIC, padAssist = c != 'c';
           else
             pspLog("controls.txt: no layout %s\n", v);
         }
@@ -415,7 +415,7 @@ static void schemeRead(bool start) {
     } else if (!schemeBind(q.first.c_str(), v))
       pspLog("controls.txt: no setting called %s\n", q.first.c_str());
   }
-  pspLog("layout %d, assist %d\n", padLayout, padAssist);
+  pspLog("layout %d, assist %d%s\n", padLayout, padAssist, scheme.stick ? ", the stick aims" : "");
   pspLog("language %d (%s)\n", langNowIndex(), langCode(langNowIndex()));
   gfxWarmPauseFonts();
 }
@@ -566,9 +566,9 @@ static void controls(Input& in) {
       scePowerTick(PSP_POWER_TICK_ALL), idle = 60;
   } // the stick alone does not keep the screen lit
   static int was = -1;
-  if (int now = padLayout * 2 + padAssist; was != now || was < 0) {
+  if (int now = padLayout * 4 + padAssist * 2 + padStick; was != now || was < 0) {
     schemeRead(was < 0);
-    was = padLayout * 2 + padAssist;
+    was = padLayout * 4 + padAssist * 2 + padStick;
   }
   padToInput(p.Buttons & 0xffff, p.Lx, p.Ly, in);
 }

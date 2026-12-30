@@ -14,7 +14,7 @@ non-commercial and not open source. Its code, its assets and the C++ we generate
 - Same rules, timing and enemy behaviour as the source project.
 - In: every room in the project's story order (rmTutorial to rmBikeEnding), masks, weapons, scoring, biker chapters, puzzle ending.
 - On hold until the port is fully done, as an optional bonus: rmHighballer and the community rooms (rmNew*, Cocaine Cowboy).
-- PSP-1000 (32 MB): built in, the same program; not yet tried on a real one, see PSP1000.md.
+- PSP-1000 (32 MB): built in, the same program; not yet tried on a real one, see [PSP1000.md](PSP1000.md).
 - Out: Vita, Steam, leaderboards, video capture.
 
 ## 2. What we know

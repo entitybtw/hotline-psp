@@ -16,10 +16,8 @@ static void dropSaves();
 static void releaseInstancePaths(Instance* i);
 class Kept;
 static void copyInst(const std::vector<Instance*>& from, Kept& to);
-template <class T, class = void>
-struct HasMyPath : std::false_type {};
-template <class T>
-struct HasMyPath<T, std::void_t<decltype(std::declval<T&>().v_my_path)>> : std::true_type {};
+template <class T, class = void> struct HasMyPath : std::false_type {};
+template <class T> struct HasMyPath<T, std::void_t<decltype(std::declval<T&>().v_my_path)>> : std::true_type {};
 std::vector<Sprite> sprites;
 std::vector<Image> images;
 std::vector<Font> fonts;
@@ -141,6 +139,8 @@ bool loadPack(const char* dir) {
       g.h = I();
       g.shift = I();
       g.offset = I();
+      g.inkTop = I();
+      g.inkBot = I();
       f.height = std::max(f.height, g.h);
     }
     std::stable_sort(f.g.begin(), f.g.end(), [](const Glyph& a, const Glyph& b) {
@@ -215,7 +215,10 @@ bool loadPack(const char* dir) {
     rt_warn("rooms.z is missing or cut short");
     return false;
   }
-  return gfxLoad(dir);
+  bool ok = gfxLoad(dir);
+  if (ok)
+    achLoadPack(dir);
+  return ok;
 }
 int pauseRoomId() {
   static const int k = [] {
@@ -619,7 +622,7 @@ static void settleDown() {
   calmNeed = 5;
   if (rt_young && !--rt_young)
     rt_lookVer++;
-}                                             // start of a step
+} // start of a step
 static std::vector<uint16_t> kindIn, kindEnd; // objects numbered so that an object and its descendants are one run
 static void kinds() {
   kindIn.resize(NOBJECTS);
@@ -1713,7 +1716,7 @@ class Kept {
   }
 
 public:
-  std::vector<uint32_t> names; // the surfaces named in it, noted while packing
+  std::vector<uint32_t> names;    // the surfaces named in it, noted while packing
   std::vector<int> ids, pathRefs; // instance ids and the paths their fields name, noted while packing
   Kept() {
   }
@@ -1858,7 +1861,7 @@ struct Save {
   int room, next, song;
   std::map<int, std::shared_ptr<Left>> stash;
   std::vector<uint32_t> names;
-};                              // names: the surfaces in g
+}; // names: the surfaces in g
 static std::vector<Save*> gone; // replaced checkpoints, freed a few instances per step
 static bool freeSaves(int n) {
   while (!gone.empty()) {
@@ -2490,6 +2493,7 @@ void gameStart() {
   input = &none;
   gfxMouse();
   G = fresh;
+  achLoadState();
   if (pauseRoomId() < N_room)
     readRoom(rooms[pauseRoomId()]);
   enter(0);
@@ -2516,7 +2520,8 @@ static void settlePending() {
     const int PAUSE = pauseRoomId();
     if (p == GOTO) {
       const bool quick =
-          pendRoom == PAUSE || ((int)R.room == PAUSE && (stash.count(pendRoom) || suspended.valid && pendRoom == suspended.room));
+          pendRoom == PAUSE ||
+          ((int)R.room == PAUSE && (stash.count(pendRoom) || suspended.valid && pendRoom == suspended.room));
       enter(pendRoom);
       if (!quick)
         sweepSurfaces(), rt_free&& rt_free() < 4 << 20 && gfxGiveBack();
@@ -2643,9 +2648,16 @@ static void collisions() {
 }
 uint32_t (*rt_clock)();
 uint32_t tLogic, tDraw;
-bool gameStep(const Input& in) {
+bool gameStep(const Input& raw) {
   uint32_t t0 = rt_clock ? rt_clock() : 0;
   frameNo++;
+  Input in = raw;
+  if (achStep(raw)) {
+    memset(in.key, 0, sizeof in.key);
+    memset(in.button, 0, sizeof in.button);
+    in.interact = in.attackOnly = in.pickOnly = false;
+    in.wheel = 0;
+  }
   held = in;
   input = &held;
   R.current_time = frameNo * (1000.0f / 60);
@@ -2871,7 +2883,7 @@ bool gameStep(const Input& in) {
     tDraw = t2 - t1;
   }
   rt_sweep();
-  before = in;
+  before = raw;
   if (!pend && (int)R.room != pauseRoomId())
     readyStep(); // no checkpoint copies or frees while the pause menu is open: they belong to gameplay time
   settlePending();
@@ -2915,6 +2927,7 @@ void testReset() {
   if (!got)
     got = true, f0 = files;
   files = f0;
+  achLoadState();
   G = fresh;
   R = EngineVars();
   rs = 0x12345678;

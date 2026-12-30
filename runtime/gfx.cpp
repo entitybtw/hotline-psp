@@ -1137,6 +1137,63 @@ void gfxWarmPauseFonts() {
   gfxWarmFont(r_fntUnlock);
   gfxWarmFont(r_fntMenu);
 }
+// ---- runtime screens (achievements): the same picture state, set up for 480x270 screen coordinates
+struct AchGfxSaved {
+  Mat m;
+  int blend, fog, halign, valign, font, cx0, cy0, cx1, cy1;
+  Px fogC;
+  float alpha, colour, vpx, vpy, vpw, vph;
+};
+static AchGfxSaved ags;
+void gfxAchBegin() {
+  ags = {M, blend, fog, halign, valign, font, cx0, cy0, cx1, cy1, fogC, alpha_, colour_, vpx, vpy, vpw, vph};
+  aim(screen);
+  M = Mat();
+  blend = 0;
+  fog = false;
+  alpha_ = 1;
+  colour_ = 0xffffff;
+  font = 0;
+  halign = valign = 0;
+  vpx = vpy = 0;
+  vpw = CANVAS_W;
+  vph = CANVAS_H;
+}
+void gfxAchEnd() {
+  M = ags.m;
+  blend = ags.blend;
+  fog = ags.fog;
+  halign = ags.halign;
+  valign = ags.valign;
+  font = ags.font;
+  cx0 = ags.cx0;
+  cy0 = ags.cy0;
+  cx1 = ags.cx1;
+  cy1 = ags.cy1;
+  fogC = ags.fogC;
+  alpha_ = ags.alpha;
+  colour_ = ags.colour;
+  vpx = ags.vpx;
+  vpy = ags.vpy;
+  vpw = ags.vpw;
+  vph = ags.vph;
+}
+void gfxDrawIcon(int fontIdx, float x, float y, float w, float h, int tint, float alpha) {
+  if (fontIdx < 0 || fontIdx >= (int)fonts.size())
+    return;
+  Font& f = fonts[fontIdx];
+  if (f.img.w <= 0 || f.img.h <= 0)
+    return;
+  Tex t = bePicture(f.img.pix, f.img.w, f.img.h);
+  // picture() takes packed colours in the game's 0xBBGGRR order, as draw_set_color does
+  float c[4] = {(float)tint, (float)tint, (float)tint, (float)tint};
+  picture(t, 0, 0, (float)f.img.w, (float)f.img.h, x, y, 0, 0, w / f.img.w, h / f.img.h, 0, c, alpha);
+}
+float gfxTextWidth(int fontId, const char* s) {
+  int id = langFont(fontId);
+  Font* f = id >= 0 && id < (int)fonts.size() ? &fonts[id] : (fonts.empty() ? nullptr : &fonts[0]);
+  return f && s ? (float)width(f, std::string(s)) : 0;
+}
 void drawFrame() {
   inFrame = true;
   beBegin();
@@ -1195,6 +1252,7 @@ void drawFrame() {
   inGui = false;
   blend = 0;
   fog = false;
+  achDraw();
   beEnd();
   inFrame = false;
 }

@@ -36,6 +36,8 @@ struct Scheme {
   int swap = 0; // the D-pad walks and the analog stick aims (the D-pad preset)
   int dead = 45, rest = 45; // the stick counts from here, and until it is back within this
   int stickAim = 1;         // moving the stick also turns the aim
+  int stick = 0; // the stick aims at any angle; the buttons that aimed walk. For the PSP demo presets (iso) the stick
+                 // and the D-pad change over
   int iso = 0; // the PSP demo's main preset: the analog stick walks, the D-pad aims, Cross interacts, Square holds the
                // aim, Circle skips dialogue
   unsigned btnFire = P_R, btnPick = P_L, btnLock = P_UP, btnFinish = P_DOWN, btnLook = P_LEFT,
@@ -144,6 +146,12 @@ inline bool schemeBind(const char* k, const char* v) {
   return false;
 }
 inline bool schemeLine(const char* k, int v) {
+  if (!strcmp(k, "aimstick")) {
+    scheme.stick = v != 0;
+    if (scheme.iso)
+      scheme.swap = scheme.stick;
+    return true;
+  }
   struct {
     const char* n;
     int* p;
@@ -220,7 +228,29 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
     return (buttons & k) != 0;
   };
   static const int MOVER = obj("objPlayer");
-  if (S.swap && any(MOVER)) { // D-pad walks, the stick aims: swap the two inputs before anything else looks
+  const int nx = lx - 128, ny = ly - 128;
+  const bool stickAim = S.stick && !S.iso && any(MOVER) && !any(TALK) && !any(ASK) && !any(ASK2) && !any(PAUSE) &&
+                        !any(PAUSE2) && !any(MASK) && !any(PUZZLE); // only while he can walk: talks and menus keep
+                                                                    // their buttons
+  if (stickAim) {
+    int x = b(S.aimR) - b(S.aimL), y = b(S.aimD) - b(S.aimU);
+    if (S.swap) {
+      unsigned d = buttons & (P_UP | P_DOWN | P_LEFT | P_RIGHT);
+      buttons &= ~d;
+      if (y < 0)
+        buttons |= P_UP;
+      if (y > 0)
+        buttons |= P_DOWN;
+      if (x < 0)
+        buttons |= P_LEFT;
+      if (x > 0)
+        buttons |= P_RIGHT;
+      x = ((d & P_RIGHT) != 0) - ((d & P_LEFT) != 0);
+      y = ((d & P_DOWN) != 0) - ((d & P_UP) != 0);
+    }
+    lx = 128 + 120 * x;
+    ly = 128 + 120 * y;
+  } else if (S.swap && any(MOVER)) { // D-pad walks, the stick aims: swap the two inputs before anything else looks
     int x = lx - 128, y = ly - 128;
     unsigned d = buttons & (P_UP | P_DOWN | P_LEFT | P_RIGHT);
     buttons &= ~(P_UP | P_DOWN | P_LEFT | P_RIGHT);
@@ -466,19 +496,20 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
   if (ax && ay || !ax && !ay || !(px && py) || ++held > 4)
     px = ax, py = ay,
     held = 0; // letting go of a diagonal: the two buttons never leave together, so the first 4 steps keep it
-  bool face = ax || ay, frozen = (!face && S.hold && b(S.btnPick)) || lockAim;
+  const bool nubOn = stickAim && nx * nx + ny * ny > S.dead * S.dead;
+  bool face = stickAim ? nubOn : ax || ay, frozen = (!face && S.hold && b(S.btnPick)) || lockAim;
   static bool kept;
   kept = face || (kept && owed); // kept: a shot still owed goes where the face buttons aimed, not where the stick walks
   float want = aim;
   if (face)
-    want = std::atan2((float)py, (float)px) * 57.29578f;
+    want = std::atan2((float)(stickAim ? -ny : py), (float)(stickAim ? nx : px)) * 57.29578f;
   else if (S.stickAim && moving && !frozen && !kept)
     want = std::atan2(-sy, sx) * 57.29578f;
   float d = std::fmod(want - aim + 540, 360.0f) - 180;
   aim += face || (S.snap && std::fabs(d) >= S.snap) ? d : d * .4f;
   float shown = aim;
   static Instance* bent;
-  float cone = kept ? S.assist : b(S.btnFire) || owed || frozen ? S.nub : 0;
+  float cone = kept && !stickAim ? S.assist : b(S.btnFire) || owed || frozen ? S.nub : 0;
   if (cone > 0) { // the enemy nearest to the player's own direction; the one already aimed at keeps a small lead, so
                   // the aim does not jump between two
     std::pair<float, Instance*> v[24];

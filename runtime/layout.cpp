@@ -7,8 +7,8 @@
 #include "rt.h"
 #include <map>
 #include <string>
-int padLayout = CLASSIC,
-    padAssist = 0; // recordings and tests start like this; the PSP starts with MODERN and the assist (psp_main.cpp)
+int padLayout = CLASSIC, padAssist = 0,
+    padStick = 0; // recordings and tests start like this; the PSP starts with MODERN and the assist (psp_main.cpp)
 // the button pictures, characters of tools/psp_art.py
 #define X_ "\1"
 #define O_ "\2"
@@ -73,7 +73,7 @@ static const WordRow WORDS[] = {
      "MIRA SINISTRA", "左を狙う"},
     {"AIM RIGHT", "VISER DROITE", "MIRAR DIR.", "APUNTAR DER.", "ПРИЦЕЛ ВПРАВО", "ZIELEN RECHTS", "CELUJ PRAWO",
      "MIRA DESTRA", "右を狙う"},
-    {"BACK", "RETOUR", "VOLTAR", "ATRÁS", "НАЗАД", "ZURÜCK", "WSTECZ", "INDIETRO", "戻る"},
+    {"BACK", "RETOUR", "VOLTAR", "ATRÁS", "НАЗАД", "ZURÜCK", "WSTECZ", "INDIETRO", "もどる"},
     {"EDIT", "MODIFIER", "EDITAR", "EDITAR", "ИЗМЕНИТЬ", "ÄNDERN", "EDYTUJ", "MODIFICA", "編集"},
     {"CLEAR", "EFFACER", "LIMPAR", "BORRAR", "ОЧИСТИТЬ", "LEEREN", "WYCZYŚĆ", "CANCELLA", "クリア"},
     {"TOGGLE", "BASCULER", "ALTERNAR", "CAMBIAR", "ПЕРЕКЛЮЧИТЬ", "UMSCHALTEN", "PRZEŁĄCZ", "ALTERNA", "切り替え"},
@@ -99,8 +99,7 @@ static const WordRow WORDS[] = {
      "Dialog fortsetzen", "Przewiń dialog", "Avanza dialogo", "会話を進める"},
     {"Skip Dialogue", "Passer le dialogue", "Pular Diálogo", "Omitir diálogo", "Пропустить диалог",
      "Dialog überspringen", "Pomiń dialog", "Salta dialogo", "会話をスキップ"},
-    {"LOCKED", "NON DISPONIBLE", "TRANCADO", "BLOQUEADO", "ЗАБЛОКИРОВАНО", "GESPERRT", "ZABLOKOWANE", "BLOCCATO",
-     "ロック中"},
+    {"LOCKED", "VERROUILLÉ", "BLOQUEADO", "BLOQUEADO", "ЗАКРЫТО", "GESPERRT", "ZABLOKOWANE", "BLOCCATO", "ロック"},
     {"By pressing", "En appuyant sur", "Pressionando", "Pulsando", "Нажав", "Drücke", "Naciskając", "Premendo", "押す"},
     {"By tapping", "En tapant sur", "Tocando", "Tocando", "Нажав", "Tippe", "Stukając", "Toccando", "タップ"},
     {"TO PROCEED!", "POUR CONTINUER", "PARA CONTINUAR", "PARA CONTINUAR", "ПРОДОЛЖИТЬ", "WEITER", "DALEJ",
@@ -110,6 +109,18 @@ static const WordRow WORDS[] = {
     {"want... One moment.", "veux... Un instant.", "quer... Um momento.", "quieres... Un momento.",
      "ты хочешь... Секундочку.", "du willst... Einen Moment.", "chcesz... Chwileczkę.", "vuoi... Un momento.",
      "わかった…ちょっと待って。"},
+    {"ACHIEVEMENTS", "SUCCÈS", "CONQUISTAS", "LOGROS", "ДОСТИЖЕНИЯ", "ERFOLGE", "OSIĄGNIĘCIA", "OBIETTIVI",
+     "アチーブメント"},
+    {"ACHIEVEMENT UNLOCKED", "SUCCÈS DÉBLOQUÉ", "CONQUISTA DESBLOQUEADA", "LOGRO DESBLOQUEADO", "ДОСТИЖЕНИЕ ОТКРЫТО",
+     "ERFOLG FREIGESCHALTET", "OSIĄGNIĘCIE ODBLOKOWANE", "OBIETTIVO SBLOCCATO", "アチーブメント解除"},
+    {"UNLOCKED", "DÉBLOQUÉ", "DESBLOQUEADO", "DESBLOQUEADO", "ОТКРЫТО", "FREIGESCHALTET", "ODBLOKOWANE", "SBLOCCATO",
+     "解除"},
+    {"SECRET ACHIEVEMENT", "SUCCÈS SECRET", "CONQUISTA SECRETA", "LOGRO SECRETO", "СЕКРЕТНОЕ ДОСТИЖЕНИЕ",
+     "GEHEIMER ERFOLG", "TAJNE OSIĄGNIĘCIE", "OBIETTIVO SEGRETO", "シークレット"},
+    {"KEEP PLAYING TO UNLOCK", "JOUEZ POUR LE DÉBLOQUER", "CONTINUE JOGANDO PARA DESBLOQUEAR",
+     "SIGUE JUGANDO PARA DESBLOQUEAR", "ПРОДОЛЖАЙТЕ ИГРУ, ЧТОБЫ ОТКРЫТЬ", "WEITERSPIELEN ZUM FREISCHALTEN",
+     "GRAJ DALEJ, ABY ODBLOKOWAĆ", "CONTINUA A GIOCARE PER SBLOCCARE", "プレイを続けて解除"},
+    {"SCROLL", "DÉFILER", "ROLAR", "DESPLAZAR", "ЛИСТАТЬ", "BLÄTTERN", "PRZEWIJAJ", "SCORRI", "スクロール"},
 };
 static const char* word(const char* en) {
   const char* c = langCode(langNowIndex());
@@ -161,14 +172,28 @@ Str layoutButtonText(unsigned mask) {
 Str prompt(const Str& k) {
   const char* s = k.c();
   const int layout = layoutBase(padLayout);
-  const bool iso = scheme.iso != 0, padWalk = layout == DPAD;
+  const bool iso = scheme.iso != 0, stick = scheme.stick != 0, padWalk = iso && stick, faceWalk = !iso && stick;
   auto tap = [](const char* w, const std::string& b) {
     return std::string(w) + " " + b;
   };
+  auto aimButtons = [&]() {
+    unsigned masks[4] = {scheme.aimL, scheme.aimU, scheme.aimR, scheme.aimD};
+    std::string v;
+    for (unsigned m : masks)
+      if (m)
+        v += button(m);
+    return v;
+  };
+  if (!strcmp(s, "achievements"))
+    return Str::copy(word("ACHIEVEMENTS"));
   if (!strcmp(s, "assist"))
     return padAssist ? locS(1503, "ON") : locS(1504, "OFF");
   if (!strcmp(s, "assistlabel"))
     return Str::copy(word("AIM ASSIST"));
+  if (!strcmp(s, "stick"))
+    return Str::copy(word(stick ? "STICK" : "BUTTONS"));
+  if (!strcmp(s, "sticklabel"))
+    return Str::copy(word("AIM WITH"));
   if (!strcmp(s, "language"))
     return Str::copy(word("LANGUAGE"));
   if (!strcmp(s, "walkname"))
@@ -195,24 +220,25 @@ Str prompt(const Str& k) {
     return Str::copy(word("DELETE PRESET"));
   if (!strcmp(s, "deleteconfirm"))
     return Str::copy(word("PRESS SELECT AGAIN"));
-  if (!strcmp(s, "aim")) {
-    unsigned masks[4] = {scheme.aimL, scheme.aimU, scheme.aimR, scheme.aimD};
-    std::string v;
-    if (iso)
-      v += layout == DPAD ? NUB_ : PAD_;
-    for (unsigned m : masks)
-      if (m)
-        v += button(m);
+  if (!strcmp(s, "aim") || !strcmp(s, "aimword") || (faceWalk && (!strcmp(s, "walk") || !strcmp(s, "walkword")))) {
+    if (stick) {
+      if (s[0] == 'a')
+        return Str::copy(s[3] ? word("the stick") : NUB_);
+    } else if (iso) {
+      if (s[0] == 'a')
+        return Str::copy(s[3] ? word("the D-pad") : PAD_);
+    }
+    std::string v = aimButtons();
     return Str::copy(v.empty() ? word("NONE") : v.c_str());
   }
   if (!strcmp(s, "aim_up"))
-    return Str::copy(word("AIM UP"));
+    return Str::copy(word(faceWalk ? "WALK UP" : "AIM UP"));
   if (!strcmp(s, "aim_down"))
-    return Str::copy(word("AIM DOWN"));
+    return Str::copy(word(faceWalk ? "WALK DOWN" : "AIM DOWN"));
   if (!strcmp(s, "aim_left"))
-    return Str::copy(word("AIM LEFT"));
+    return Str::copy(word(faceWalk ? "WALK LEFT" : "AIM LEFT"));
   if (!strcmp(s, "aim_right"))
-    return Str::copy(word("AIM RIGHT"));
+    return Str::copy(word(faceWalk ? "WALK RIGHT" : "AIM RIGHT"));
   if (!strcmp(s, "editlabel"))
     return Str::copy(word("EDIT CONTROLS"));
   if (!strcmp(s, "resetlabel"))
@@ -325,6 +351,9 @@ Str prompt(const Str& k) {
   rt_warn("no such prompt");
   return Str("?");
 }
+const char* layoutWord(const char* en) {
+  return word(en);
+}
 float layout_now() {
   return padLayout;
 }
@@ -337,8 +366,6 @@ Str layoutPresetName(int layout) {
     return Str::copy(v.c_str());
   }
   int k = layout >= 0 && layout < LAYOUTS ? layout : MODERN;
-  if (k == CLASSIC)
-    k = MODERN; // the hidden legacy scheme is never offered as a preset
   return Str::copy(word(NAMES[k]));
 }
 void layoutWrite() {
@@ -368,10 +395,20 @@ float layout_step(float dir) {
 float layout_assist() {
   return padAssist;
 }
+float layout_aim() { // the other way to aim, for every layout. A file of its own: older versions read layout.dat
+  padStick = !padStick;
+  files["aim.dat"] = padStick ? "1" : "0";
+  filesVer++;
+  scheme = schemeOf(padLayout, padAssist);
+  return padStick;
+}
 float layout_is_custom() {
   return layoutCustom(padLayout) ? 1.0f : 0.0f;
 }
 bool layoutSaved() {
+  padStick = 0;
+  if (auto a = files.find("aim.dat"); a != files.end())
+    padStick = a->second == "1";
   auto f = files.find("layout.dat");
   if (f == files.end())
     return false;
@@ -383,8 +420,6 @@ bool layoutSaved() {
     l = v[0] - '0', a = v[1] - '0', g = v[2] - '0';
   if (l < 0 || l >= PRESETS || a < 0 || a > 1 || g < 0 || (l >= LAYOUTS && !layoutCustom(l)))
     return false;
-  if (l == CLASSIC)
-    l = MODERN; // old saves on the removed Classic preset
   if (g >= langCount())
     g = 0;
   padLayout = l;

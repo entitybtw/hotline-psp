@@ -1367,9 +1367,14 @@ int main(int c, char** v) {
     } else if (cmd == "layout") {
       s >> a;
       int as = 0;
-      s >> as;
+      padStick = 0;
+      s >> as >> padStick;
       layout_set(a[0] == 'm' ? MODERN : a[0] == 'd' ? DPAD : CLASSIC, as);
       scheme = schemeOf(padLayout, padAssist);
+      s.clear();
+      for (std::string k, v; s >> k >> v;)
+        if (!schemeBind(k.c_str(), v.c_str()))
+          printf("? %s %s\n", k.c_str(), v.c_str());
       padOn = true;
     } else if (cmd == "pad") {
       padX = padY = 128;

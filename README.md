@@ -9,7 +9,7 @@ Not an emulator, not a stream: the original game code, translated to C++, on a n
 
 `333 MHz CPU` · `64 MB memory` · `480 × 272 screen` · `60 steps a second`
 
-> **Main branch (all changes):** this fork's `main` is upstream `v1.3` (`12466cd`) plus one commit containing all fork changes. This README documents that all-changes `main` build only and is not included in pull requests.
+> **Main branch:** this fork follows upstream `main` with the pull requests merged there and keeps the fork's extra work: the PSP-demo Modern and D-Pad presets, the Classic preset, the documentation reorganisation and the formatted source tree.
 
 [Screenshots](#screenshots) · [How it was built](#how-it-was-built) · [Making it fast](#making-it-fast) · [Is it faithful?](#is-it-faithful) · [Play](#play)
 
@@ -24,21 +24,23 @@ Not an emulator, not a stream: the original game code, translated to C++, on a n
 - **All 20 chapters**, with masks, weapons, combos, grades, bosses, the biker's story and the puzzle ending
 - **Original intro and title**: full Devolver/Dennaton splash and the original animated title screen with the `ГОРЯЧАЯ ЛИНИЯ` / `МАЙАМИ` / `HOTLINE MIAMI` logo; no startup `Loading...` screen
 - **Music and sound**: 22 songs and all effects; music continues across the Options, Volume, Controls and Language pages and fades only when Start Game is chosen
-- **Made for the PSP's buttons**: two built-in layouts — **Modern** (PSP demo preset, with **analog stick** walking and **D-pad** aiming) and **D-Pad** (the same bindings with **D-pad** walking and **analog stick** aiming) — plus saved custom presets, an in-game binding editor, PSP system-keyboard renaming, original-gamepad-style lock-on, optional aim assist, PSP button prompts throughout the game, and custom bindings in a text file
+- **Made for the PSP's buttons**: three built-in layouts — **Classic** (the original bindings), **Modern** (PSP demo preset, with **analog stick** walking and **D-pad** aiming) and **D-Pad** (the same bindings with **D-pad** walking and **analog stick** aiming) — plus saved custom presets, an in-game binding editor, PSP system-keyboard renaming, aiming with buttons or the stick, original-gamepad-style lock-on, optional aim assist, PSP button prompts throughout the game, and custom bindings in a text file
 - **Nine languages**: English, French, Portuguese (Brazil), Spanish, Russian, German, Polish, Italian and Japanese, with the game's own text and glyphs. Switch them in **Options → Language** with Left / Right or **L / R**; the choice is kept with your progress
 - **PSP EBOOT**: ICON0/PIC0/PIC1 menu art from the owner's PSP demo assets (no startup movie or menu sound), and the built game in `build/psp/HOTLINE/`
 - **Saves and sleep mode**: put the PSP to sleep in the middle of a level, and the game pauses when it wakes
 - **Stable memory**: leaks in paths, grids, checkpoints, global lists and pause screenshots are fixed; long sessions and repeated reloads keep memory flat, with over 4 MB still free in the PSP-1000 scripted fight run
 - **Pause menu everywhere**: Start opens an animated pause menu in every room, including the bonus and community rooms; its background is a full 480x270 frame, and resuming continues from the same spot without resetting the camera in cutscenes or house/hub rooms
+- **Achievements**: all 35 achievements of the Steam game, triggered and stored locally with their progress stats; a styled **Achievements** page in the title menu lists them with unlocked and locked Steam icons, hidden entries, progress bars, and localized names and descriptions in all nine languages; unlocked achievements slide in with a sound during play and are saved with your progress
 - **Small**: 113 MB in total, nearly all of it music. The program and all other data take about 10 MB
 
 ## Controls and languages
 
-From the title menu, **Options** opens **Controls**, **Volume** and **Language**. On the **Controls** page, Left / Right cycle presets, Cross toggles aim assist, Square opens the in-game binding editor, Triangle copies the current bindings into a new custom preset and opens the PSP system keyboard to name it, R renames the current custom preset through the system keyboard, Select deletes the selected custom preset (press it twice to confirm), and Circle goes back. On the **Language** page, Left / Right or L / R switch the language, and Circle or Cross returns to Options. In the editor, Up / Down pick an action, Left / Right pick a button, Cross toggles that button on the action, Square clears the action, Triangle creates a new custom preset and opens the keyboard, R renames the current custom preset, Select resets the preset to its base layout defaults, and Circle returns. Custom presets, their names and edited bindings are kept with your progress.
+From the title menu, **Options** opens **Controls**, **Volume** and **Language**. On the **Controls** page, Left / Right cycle presets, Up / Down chooses what aims (buttons or stick), Cross toggles aim assist, Square opens the in-game binding editor, Triangle copies the current bindings into a new custom preset and opens the PSP system keyboard to name it, R renames the current custom preset through the system keyboard, Select deletes the selected custom preset (press it twice to confirm), and Circle goes back. On the **Language** page, Left / Right or L / R switch the language, and Circle or Cross returns to Options. In the editor, Up / Down pick an action, Left / Right pick a button, Cross toggles that button on the action, Square clears the action, Triangle creates a new custom preset and opens the keyboard, R renames the current custom preset, Select resets the preset to its base layout defaults, and Circle returns. Custom presets, their names and edited bindings are kept with your progress.
 
 - **Presets**:
   - **Modern** (the default on a new PSP, the main preset of the PSP demo, with walking moved to the analog stick): the **analog stick** walks in any direction and the **D-pad** aims; **R** attacks; **L** picks up and throws; **Cross** executes and interacts; **Circle** skips dialogue; **Square** holds the aim while moving (and looks ahead while standing); **Triangle** toggles the original gamepad-style lock-on (the enemy nearest the cursor, held until pressed again or gone; the cursor turns red and the game plays the lock/release sounds); **Start** opens the pause menu. Optional aim assist can be switched on or off on the Controls page.
-  - **D-Pad**: the same Modern bindings, with the **D-pad** walking in any direction and the **analog stick** aiming, for players who prefer the D-pad or have a drifting stick.
+  - **Classic**: the original scheme — the **face buttons** aim, the **analog stick** walks, **R** attacks, **L** picks up and throws, **D-pad up** locks on (held), **down** finishes, **left** looks ahead. With aim set to the stick, the **analog stick** aims at any angle and the face buttons walk.
+  - **D-Pad**: the same Modern bindings, with the **D-pad** walking in any direction and the **analog stick** aiming, for players who prefer the D-pad or have a drifting stick. Up / Down on Controls swaps the stick and D-pad roles for Modern and D-Pad too.
 
 - **`controls.txt`** (or **`controls.ini`**) next to `EBOOT.PBP` remaps buttons, one setting per line; `#` starts a note. Several buttons can share an action with `+` or `,`. Example for lock-on on Triangle in any layout:
 
@@ -55,7 +57,7 @@ From the title menu, **Options** opens **Controls**, **Volume** and **Language**
   # aim_right circle
   ```
 
-  Actions: `lock`, `fire` (`attack`, `shoot`), `pick` (`throw`, `grab`, `use`), `finish` (`execute`), `look`, `skip`, `aim_up`, `aim_down`, `aim_left`, `aim_right`. Buttons: `up`, `down`, `left`, `right`, `l`, `r`, `triangle`, `circle`, `cross` (`x`), `square`, `select`, `start`, `none`. The numeric tuning settings of `runtime/controls.h` (`assist`, `nub`, `wait`, `snap`, `keep`, `finish`, `hold`, `lock`, `full`, `swap`, `dead`, `rest`) work too, and `language` accepts a code or name (`ru`, `russian`, …).
+  Actions: `lock`, `fire` (`attack`, `shoot`), `pick` (`throw`, `grab`, `use`), `finish` (`execute`), `look`, `skip`, `aim_up`, `aim_down`, `aim_left`, `aim_right`. Buttons: `up`, `down`, `left`, `right`, `l`, `r`, `triangle`, `circle`, `cross` (`x`), `square`, `select`, `start`, `none`. The numeric tuning settings of `runtime/controls.h` (`assist`, `nub`, `wait`, `snap`, `keep`, `finish`, `hold`, `lock`, `full`, `swap`, `aimstick`, `dead`, `rest`) work too, `layout` accepts `classic`, `modern` or `dpad`, and `language` accepts a code or name (`ru`, `russian`, …).
 - **Languages** come from the files of the copy of Hotline Miami you own:
 
   ```
@@ -121,7 +123,7 @@ That is checked by machine. `./check_all.sh full` runs 22 checks in about seven 
 - **Same game:** recordings of all 20 chapters are played on the Mac and in the PSP program. Every 60 steps the complete state of the game must be identical.
 - **Same picture:** 164 pictures from 44 rooms are compared between the two, with a small tolerance for rounding.
 - **Same code:** thousands of pieces of the translated code run side by side with a separate interpreter of the original scripts, and the results are compared.
-- **Nothing breaks:** a bot presses buttons at random in all 159 rooms, and 20 button scripts go through menus, saving, sleep and quitting.
+- **Nothing breaks:** a bot presses buttons at random in all 159 rooms, and 21 button scripts go through menus, saving, sleep and quitting.
 
 ## Where it stands
 
@@ -130,7 +132,7 @@ That is checked by machine. `./check_all.sh full` runs 22 checks in about seven 
 | **PSP-3000** | Runs the full intro, main menu and tutorial on real hardware (verified over PSPLink with a Russian save); the non-English language-table crash was fixed. The latest Modern analog-stick walking/D-pad aiming, pause-menu animation/full-resolution background/resume-camera and formatting passes are verified on Mac and in PPSSPP; sleep/wake is emulator-tested |
 | **PSP-1000** | Half the memory. Built in and passes the tests in the emulator, not yet tried on a real one |
 
-Left out: Steam features and leaderboards.
+Left out: Steam online features and leaderboards.
 
 ## Play
 
@@ -140,7 +142,7 @@ Left out: Steam features and leaderboards.
 
 Optional: put a `controls.txt` or `controls.ini` next to `EBOOT.PBP` to remap buttons or pick a language at start (see [Controls and languages](#controls-and-languages)).
 
-To build it yourself, see [docs/BUILDING.md](docs/BUILDING.md). The whole story with every measurement is in [RESULTS.md](RESULTS.md), the plan in [PLAN.md](PLAN.md).
+To build it yourself, see [docs/BUILDING.md](docs/BUILDING.md). The whole story with every measurement is in [docs/RESULTS.md](docs/RESULTS.md), the plan in [docs/PLAN.md](docs/PLAN.md), and all developer documentation starts at [docs/README.md](docs/README.md).
 
 ## Credits
 

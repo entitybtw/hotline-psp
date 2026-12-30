@@ -9,6 +9,7 @@ if [ ! -f data/psp/ICON0.PNG ] || [ ! -f data/psp/PIC1.PNG ]; then "$PY" tools/p
 [ -f data/lang/loc.bin ] || "$PY" tools/extract_languages.py >/dev/null 2>&1 || true
 needx=0; new data/psp/tex.z tools/export_psp.py tools/art_hints.txt data/pack/meta.bin || needx=1
 if [ -f data/pack/lang.bin ]; then [ -f data/psp/lang.z ] && [ data/psp/lang.z -nt data/pack/lang.bin ] || needx=1; elif [ -f data/psp/lang.z ]; then needx=1; fi
+if [ -f data/pack/ach.bin ]; then [ -f data/psp/ach.z ] && [ data/psp/ach.z -nt data/pack/ach.bin ] || needx=1; elif [ -f data/psp/ach.z ]; then needx=1; fi
 [ $needx = 0 ] || "$PY" tools/export_psp.py data/pack data/psp
 new data/psp/sound.z tools/sounds.py || "$PY" tools/sounds.py data/gmx data/psp/sound.z
 export F="-std=gnu++17 $OPT -G0 -fno-pic -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffp-contract=off -fsingle-precision-constant -ffunction-sections -fdata-sections -w -Iruntime -Ibuild/gen -I$SDK/include ${COUNT:+-DGECOUNT}"

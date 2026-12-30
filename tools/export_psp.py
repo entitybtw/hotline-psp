@@ -143,13 +143,14 @@ def pack(O, m):  # meta.z, tex.z: size + zlib; rooms.z: every room on its own (r
     open(O + "/rooms.z", "wb").write(
         struct.pack("<I", len(R)) + b"".join(struct.pack("<2I", *q) for q in ix) + b"".join(R)
     )
-    lf = D + "/lang.bin"
-    if os.path.exists(lf):
-        b = open(lf, "rb").read()
-        open(O + "/lang.z", "wb").write(struct.pack("<I", len(b)) + zlib.compress(b, 9))
-        print("lang %.2f MB" % (os.path.getsize(O + "/lang.z") / 1e6))
-    elif os.path.exists(O + "/lang.z"):
-        os.remove(O + "/lang.z")
+    for name in ("lang", "ach"):
+        lf = D + "/" + name + ".bin"
+        if os.path.exists(lf):
+            b = open(lf, "rb").read()
+            open(O + "/" + name + ".z", "wb").write(struct.pack("<I", len(b)) + zlib.compress(b, 9))
+            print("%s %.2f MB" % (name, os.path.getsize(O + "/" + name + ".z") / 1e6))
+        elif os.path.exists(O + "/" + name + ".z"):
+            os.remove(O + "/" + name + ".z")
     for n in ("meta", "rooms"):
         if os.path.exists(O + "/" + n + ".bin"):
             os.remove(O + "/" + n + ".bin")
@@ -229,7 +230,7 @@ def packMasks(
             I(6)
     I(3 * I()[0])
     for _ in range(I()[0]):
-        I(7 * I(5)[3])
+        I(9 * I(5)[3])
     I(I()[0])
     for _ in range(I()[0]):
         I(8 + 96 + 80 + 3)
@@ -271,7 +272,7 @@ def roomsAt(m):
         I(6 * I(10)[4])
     I(3 * I()[0])
     for _ in range(I()[0]):
-        I(7 * I(5)[3])
+        I(9 * I(5)[3])
     I(I()[0])
     out = []
     for _ in range(I()[0]):
@@ -316,7 +317,7 @@ def main():
         o = at
         f = I(5)
         jobs.append([fix(o + 8, f[0], f[1])])
-        I(7 * f[3])
+        I(9 * f[3])
     with ProcessPoolExecutor(6) as ex:
         R = list(ex.map(work, jobs, chunksize=16))
     sheets = []

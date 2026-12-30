@@ -22,8 +22,8 @@ step 1200 rmApartment1Entrance, player 1 at 144 8, state 0e951725
 step 1260 rmPause, player 0 at 0 0, state 3d810b84
 step 1320 rmPause, player 0 at 0 0, state 1bc2bf62
 step 1380 rmApartment1Entrance, player 1 at 144 8, state 72df8be6
-step 1440 rmApartment1Entrance, player 1 at 144 8, state 2040dddb
-step 1500 rmApartment1Entrance, player 1 at 144 8, state 5a53927f
+step 1440 rmApartment1Entrance, player 1 at 144 8, state e7da81bb
+step 1500 rmApartment1Entrance, player 1 at 144 8, state 7959f99f
 step 1560 rmApartment1Entrance, player 1 at 144 8, state a4706b64
 step 1620 rmSequence2, player 1 at 540 384, state a769e555
 step 1680 rmSequence2, player 1 at 540 384, state a7d3f12e
