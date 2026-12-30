@@ -109,6 +109,18 @@ static const WordRow WORDS[] = {
     {"want... One moment.", "veux... Un instant.", "quer... Um momento.", "quieres... Un momento.",
      "ты хочешь... Секундочку.", "du willst... Einen Moment.", "chcesz... Chwileczkę.", "vuoi... Un momento.",
      "わかった…ちょっと待って。"},
+    {"Classic", "Classique", "Clássico", "Clásico", "Классика", "Klassisch", "Klasyczny", "Classico", "クラシック"},
+    {"Controls", "Commandes", "Controles", "Controles", "УПРАВЛЕНИЕ", "Steuerung", "Sterowanie", "Comandi", "操作方法"},
+    {"STICK", "STICK", "ANALÓGICO", "STICK", "СТИК", "STICK", "GAŁKA", "LEVETTA", "スティック"},
+    {"AIM WITH", "VISER AVEC", "MIRAR COM", "APUNTAR CON", "ПРИЦЕЛ", "ZIELEN MIT", "CELUJ", "MIRA CON", "エイム"},
+    {"WALK UP", "MARCHER HAUT", "ANDAR CIMA", "CAMINAR ARRIBA", "ИДТИ ВВЕРХ", "GEHEN OBEN", "IDŹ GÓRA", "CAMMINA SU",
+     "上へ歩く"},
+    {"WALK DOWN", "MARCHER BAS", "ANDAR BAIXO", "CAMINAR ABAJO", "ИДТИ ВНИЗ", "GEHEN UNTEN", "IDŹ DÓŁ", "CAMMINA GIÙ",
+     "下へ歩く"},
+    {"WALK LEFT", "MARCHER GAUCHE", "ANDAR ESQ.", "CAMINAR IZQ.", "ИДТИ ВЛЕВО", "GEHEN LINKS", "IDŹ LEWO",
+     "CAMMINA SINISTRA", "左へ歩く"},
+    {"WALK RIGHT", "MARCHER DROITE", "ANDAR DIR.", "CAMINAR DER.", "ИДТИ ВПРАВО", "GEHEN RECHTS", "IDŹ PRAWO",
+     "CAMMINA DESTRA", "右へ歩く"},
     {"ACHIEVEMENTS", "SUCCÈS", "CONQUISTAS", "LOGROS", "ДОСТИЖЕНИЯ", "ERFOLGE", "OSIĄGNIĘCIA", "OBIETTIVI",
      "アチーブメント"},
     {"ACHIEVEMENT UNLOCKED", "SUCCÈS DÉBLOQUÉ", "CONQUISTA DESBLOQUEADA", "LOGRO DESBLOQUEADO", "ДОСТИЖЕНИЕ ОТКРЫТО",
@@ -375,8 +387,8 @@ void layoutWrite() {
     v += char('0' + l / 10);
   v += char('0' + l % 10);
   v += char('0' + padAssist);
-  v += char('0' + langNowIndex());
   files["layout.dat"] = v;
+  files["lang.dat"] = std::string(1, char('0' + (langNowIndex() % 10)));
   filesVer++;
 }
 float layout_set(float l, float a) { // chosen on the page: kept with the progress
@@ -413,11 +425,24 @@ bool layoutSaved() {
   if (f == files.end())
     return false;
   const std::string& v = f->second;
-  int l = -1, a = -1, g = -1;
-  if (v.size() == 4)
-    l = (v[0] - '0') * 10 + (v[1] - '0'), a = v[2] - '0', g = v[3] - '0';
-  else if (v.size() >= 3)
-    l = v[0] - '0', a = v[1] - '0', g = v[2] - '0';
+  int l = -1, a = -1, g = 0;
+  auto gf = files.find("lang.dat");
+  bool hasLang = gf != files.end() && !gf->second.empty();
+  if (hasLang) {
+    g = gf->second[0] - '0';
+    if (v.size() == 3)
+      l = (v[0] - '0') * 10 + (v[1] - '0'), a = v[2] - '0';
+    else if (v.size() >= 2)
+      l = v[0] - '0', a = v[1] - '0';
+  } else {
+    // saves from the fork kept the language in layout.dat
+    if (v.size() == 4)
+      l = (v[0] - '0') * 10 + (v[1] - '0'), a = v[2] - '0', g = v[3] - '0';
+    else if (v.size() >= 3)
+      l = v[0] - '0', a = v[1] - '0', g = v[2] - '0';
+    else if (v.size() >= 2)
+      l = v[0] - '0', a = v[1] - '0';
+  }
   if (l < 0 || l >= PRESETS || a < 0 || a > 1 || g < 0 || (l >= LAYOUTS && !layoutCustom(l)))
     return false;
   if (g >= langCount())
