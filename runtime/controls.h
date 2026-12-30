@@ -15,7 +15,7 @@ struct Scheme {
   int keep = 0;                // DOWN and L pressed during a swing count for this many steps
   int finish = 0;              // R finishes a downed enemy underfoot (not with a loaded gun, not with a standing enemy this near)
   int hold = 0;                // L: a tap picks up or throws, held for longer than this many steps looks ahead; the aim stays while it is down (strafe)
-  int lock = 0;                // UP: a tap locks on or off, the face buttons change the target
+  int lock = 0;                // UP: a tap toggles the original gamepad lock-on: nearest enemy to the cursor, hard aim
   int full = 0;                // the stick steers in all directions
   int swap = 0;                // the D-pad walks; the stick pushed up, down or left is the D-pad
   int stick = 0;               // the stick aims, at any angle; the buttons that aimed walk. With swap the D-pad walks and these buttons do what the pushed stick did
@@ -93,7 +93,7 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
   static const int BURNS = obj("objBurningGuy"), FLOOR = obj("objEffector"); static int here = -1, lostIn = -1, diedIn = -1; int room_ = (int)R.room; bool dead = any(DEAD);
   if (me) { here = room_; lostIn = diedIn = -1; } else { if (here == room_ && any(BURNS)) lostIn = room_; here = -1; if (dead) diedIn = room_; else if (diedIn >= 0 && diedIn != room_) { Instance* e = any(FLOOR); if (e && e->object_index == FLOOR) lostIn = room_; } if (lostIn == room_ && !talk && !paused) dead = true; }
   // a button still held when talking, a menu or dying begins or ends does not count until it is pressed again: START on the last line opened the pause menu, a held attack restarted the level at once
-  int now_ = play ? 1 : talk ? 2 : paused ? 3 : dead ? 4 : 0; static int lWait, lHeld, finWait; static bool lSent, owed; static Instance* locked; if (now_ != mode) { mute = buttons & (P_START | P_SELECT | P_CROSS | S.btnPick | (play ? 0 : S.btnFire | P_CIRCLE)); mode = now_; lWait = lHeld = finWait = 0; lSent = owed = false; locked = nullptr; } mute &= buttons; buttons &= ~mute;
+  int now_ = play ? 1 : talk ? 2 : paused ? 3 : dead ? 4 : 0; static int lWait, lHeld, finWait; static bool lSent, owed; static Instance* locked; if (now_ != mode) { mute = buttons & (P_START | P_SELECT | P_CROSS | S.btnPick | (play ? 0 : S.btnFire | P_CIRCLE)); mode = now_; lWait = lHeld = finWait = 0; lSent = owed = false; locked = nullptr; G.v_enemy = -1234; } mute &= buttons; buttons &= ~mute;
   unsigned press = buttons & ~last; last = buttons; if (!me && !talk) pauseSoon = 0; const bool pauseNow = pauseSoon && play && --pauseSoon == 0;
   static float px_ = 720, py_ = 405; static int pick; if (!ask) pick = 0;
   if (any(PUZZLE)) {                                                  // the letter puzzle: stick or D-pad moves the pointer, CROSS (or R) held drags a letter, CIRCLE leaves
@@ -138,10 +138,19 @@ static void padToInput(unsigned buttons, int lx, int ly, Input& in) {
       Instance* t = nullptr; float best = 1e9f; aims([&](Instance* i) { float x = i->x - me->x, y = i->y - me->y, r = std::sqrt(x * x + y * y), off = std::fabs(std::fmod(std::atan2(-y, x) * 57.29578f - aim + 900, 360.0f) - 180), s = r * (1 + off / 90); if (r < 260 && s < best) best = s, t = i; });
       if (t) aimAt(t); in.button[3] = lock;
     }
-  } else {                                                      // a tap on the lock button locks and lets go (so does a target that is off the screen: face buttons and stick did nothing any more); a face button moves on to the next enemy in its direction
-    bool there = false; if (locked) aims([&](Instance* i) { there |= i == locked && point_distance(i->x, i->y, me->x, me->y) < 320; }); if (!there) locked = nullptr; auto find = [&](float dir, float wide, Instance* not_) { Instance* t = nullptr; float best = 1e9f; aims([&](Instance* i) { float x = i->x - me->x, y = i->y - me->y, r = std::sqrt(x * x + y * y), off = std::fabs(turn(std::atan2(-y, x) * 57.29578f, dir)), s = r * (1 + off / 45); if (i != not_ && r < 280 && off <= wide && s < best && sees(i)) best = s, t = i; }); return t; };
-    if (press & S.btnLock) locked = locked ? nullptr : find(aim, 180, nullptr); else if (locked && face && turned) if (Instance* t = find(want, 50, nullptr)) locked = t;
-    if (locked) { aimAt(locked); shown = aim = std::atan2(me->y - locked->y, locked->x - me->x) * 57.29578f; }
+  } else {                                                      // the original gamepad lock-on: a tap toggles a hard lock on the enemy nearest to the cursor; walls and distance do not matter, and the game's own global.enemy moves the cursor, changes it red and plays the lock/release sounds. Other scripts may hand the lock to a new instance when the enemy changes into one.
+    auto live = [&](float id) -> Instance* { if (id < 100000) return nullptr; auto& v = rt_group(id); return !v.empty() && !v[0]->dead && v[0]->active ? v[0] : nullptr; };
+    locked = live(G.v_enemy); if (!locked) G.v_enemy = -1234;
+    if (press & S.btnLock) {
+      if (locked) locked = nullptr, G.v_enemy = -1234;
+      else {
+        float factor = in.key[16] ? 1.8f : 1.0f, vw = R.view_wview[0] > 0 ? R.view_wview[0] : CANVAS_W, vh = R.view_hview[0] > 0 ? R.view_hview[0] : CANVAS_H;
+        float cx = me->x + (in.mx - DISPLAY_W * 0.5f) * vw / DISPLAY_W * factor, cy = me->y + (in.my - DISPLAY_H * 0.5f) * vh / DISPLAY_H * factor;
+        Instance* t = nullptr; float best = 1e30f; aims([&](Instance* i) { float x = i->x - cx, y = i->y - cy, d = x * x + y * y; if (d < best) best = d, t = i; });
+        if (t) locked = t, G.v_enemy = (float)t->id;
+      }
+    }
+    if (locked) { G.v_enemy = (float)locked->id; aimAt(locked); shown = aim = std::atan2(me->y - locked->y, locked->x - me->x) * 57.29578f; }
   }
   // ---- buttons
   bool fire = b(S.btnFire) || owed; static int fireWait; static bool fired; if (!fire) fired = false, fireWait = 0;
