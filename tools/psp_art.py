@@ -1,4 +1,4 @@
-"""Our own pictures, added when the pack is exported: PSP buttons as extra font characters, and the title logo in English.
+"""Our own pictures, added when the pack is exported: PSP buttons as extra font characters.
 usage (preview only): psp_art.py <gmx project> <out.png>"""
 try:
     import numpy as np
@@ -55,32 +55,12 @@ def font(name,a,glyphs):
         if x+w>=W:rows.append(bg.copy());x=2                                                     # the next row
         row=rows[-1];row[1+top:1+top+h,x:x+w,3]=m if m.dtype==np.uint8 else m*255;row[1+top:1+top+h,x:x+w,:3]=255;out.append((ord(k),x,a.shape[0]+(len(rows)-1)*(H+2)+1,w,H,w+2,1));x+=w+2
     return np.concatenate([a]+rows),out
-# ---- the logo: HOTLINE MIAMI in the shapes of the Russian one: thin stems (9), heavy horizontals (14), slanted feet reaching down
-def logo(w=400,h=78):
-    S=8;im=Image.new('L',(w*S,h*S));d=ImageDraw.Draw(im);T,B,s,b=13,62,9,14
-    P=lambda p,c=255:d.polygon([(x*S,y*S) for x,y in p],fill=c);Q=lambda x0,y0,x1,y1:P([(x0,y0),(x1,y0),(x1,y1),(x0,y1)])
-    def H(x,w):Q(x,T,x+s,B);Q(x+w-s,T,x+w,B);Q(x,30,x+w,43)
-    def O(x,w):d.ellipse([x*S,(T-1)*S,(x+w)*S,(B+1)*S],fill=255);d.ellipse([(x+s)*S,(T+12)*S,(x+w-s)*S,(B-12)*S],fill=0)
-    def Tt(x,w):c=x+w/2;Q(x,T,x+w,T+b);P([(c-s/2,T),(c+s/2,T),(c+s/2,77),(c-s/2,73)])
-    def Ll(x,w):Q(x,T,x+s,B);Q(x,B-b,x+w,B)
-    def I(x,w):Q(x,T,x+w,B)
-    def N(x,w):Q(x,T,x+s,B);Q(x+w-s,T,x+w,B);P([(x,T),(x+s+1,T),(x+w,B),(x+w-s-1,B)])
-    def E(x,w):Q(x,T,x+s,B);Q(x,T,x+w,T+12);Q(x,31,x+w-3,43);Q(x,B-12,x+w,B)
-    def M(x,w,feet=(0,0,0,0)):
-        c=x+w/2;f=feet;P([(x,T),(x+s,T),(x+s,B+f[1]),(x,B+f[0])]);P([(x+w-s,T),(x+w,T),(x+w,B+f[3]),(x+w-s,B+f[2])]);P([(x,T),(x+s+2,T),(c,36),(x+w-s-2,T),(x+w,T),(c+4,54),(c-4,54)])
-    def A(x,w):
-        P([(x+w/2-8,T),(x+w/2+8,T),(x+w,B),(x+w-s-.5,B),(x+w-s-2.5,52),(x+s+2.5,52),(x+s+.5,B),(x,B)]);c=x+w/2;P([(c-1,T+13),(c+1,T+13),(c+4,41),(c-4,41)],0)
-    x=24
-    for f,w_,g in((H,30,3),(O,31,2),(Tt,28,2),(Ll,23,3),(I,s+1,3),(N,31,3),(E,24,16),(M,39,3),(I,s+1,2),(A,34,2),(lambda x,w:M(x,w,(15,11,8,4)),39,3),(I,s+1,0)):f(x,w_);x+=w_+g
-    a=np.array(im.resize((w,h),Image.BOX))>127;o=np.zeros((h,w,4),np.uint8);o[a]=255;return o
+# ---- the title is the game's own four frames of the original logo in every language
 def sprite(name,frames):
-    """the title: big letters in frame 0 (and 3); the small text of frames 1 and 2 said the same in Russian and English"""
-    if name!='sprTitle':return frames
-    h,w=frames[0].shape[:2];e=np.zeros_like(frames[0]);l=logo(w,h);return[l,e,e.copy(),l.copy()][:len(frames)]
+    return frames
 if __name__=='__main__':
     import sys,xml.etree.ElementTree as E
-    G,out=sys.argv[1:3];im=Image.new('RGB',(1200,640),(60,60,90));y=0
-    q=Image.fromarray(logo()).resize((1200,234),0);im.paste(q,(0,0),q);y=250
+    G,out=sys.argv[1:3];im=Image.new('RGB',(1200,640),(60,60,90));y=10
     for n in FONTS:
         r=E.parse(f'{G}/fonts/{n}.font.gmx').getroot();a=np.array(Image.open(f'{G}/fonts/'+r.findtext('image')).convert('RGBA'));g=[tuple(int(x.get(k)) for k in('character','x','y','w','h','shift','offset')) for x in r.iter('glyph')]
         a,g=font(n,a,g);m={x[0]:x for x in g};t='PRESS '+CROSS+CIRCLE+SQUARE+TRIANGLE+' '+L+' '+R+' '+UP+DOWN+LEFT+RIGHT+' '+NUB+PAD+NUP+NDOWN+NLEFT+' TO';x=4
