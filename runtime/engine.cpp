@@ -50,7 +50,7 @@ static void readRoom(Room& r) {
   static_assert(sizeof(InstDef) == 28 && sizeof(Tile) == 36, "rooms.bin layout"); r.inst.resize(r.ninst); r.tile.resize(r.ntile);
   size_t a = 28 * r.ninst, b = 36 * r.ntile; std::vector<uint8_t> d(a + b);
   if (!readRoomData(packDir, (int)(&r - rooms.data()), r.at, d.data(), a + b)) { r.inst.clear(); r.tile.clear(); rt_warn("room data is missing or damaged"); return; }
-  memcpy(r.inst.data(), d.data(), a); memcpy(r.tile.data(), d.data() + a, b); if (pause) kept = r, have = true;
+  if (a) memcpy(r.inst.data(), d.data(), a); if (b) memcpy(r.tile.data(), d.data() + a, b); if (pause) kept = r, have = true;
 }
 // ---- collision, in Studio 1.4's whole-pixel mode
 static Sprite* spr(float s) { return s >= 0 && s < sprites.size() ? &sprites[(int)s] : nullptr; }
@@ -430,7 +430,7 @@ public:
     const_cast<Instance&>(i).slots([&](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; static_assert(sizeof(C) % 4 == 0); if (e + sizeof(C) / 4 + sizeof(C) / 128 + 1 > out + sizeof out / 4) rt_warn("a checkpoint object is too big"), abort(); if constexpr (HasMyPath<C>::value) note(p->v_my_path); if (!p->owns()) { e = put(e, p, sizeof(C)); return; } deep = true; alignas(64) static unsigned char b[sizeof(C)]; C* q = (C*)b; memcpy((void*)q, p, sizeof(C)); q->own(*p); e = put(e, q, sizeof(C)); } }); at.push_back((int)w.size() * 2 + deep); w.insert(w.end(), out, e);
   }
   void expect(size_t n) { at.reserve(n); w.reserve(n * 96); }
-  void done() { if (smallMemory) w.shrink_to_fit(), at.shrink_to_fit(), ids.shrink_to_fit(), pathRefs.shrink_to_fit(); }
+  void done() { if (smallMemory || w.capacity() > w.size() + w.size() / 4 + 64) w.shrink_to_fit(), at.shrink_to_fit(); if (smallMemory || ids.capacity() > ids.size() + ids.size() / 4 + 16) ids.shrink_to_fit(), pathRefs.shrink_to_fit(); }
   Instance* look(size_t k) const {                                   // to read or copy it, until the next look
     Instance* o = room(); const uint32_t* p = get(&w[at[k] >> 1], o, sizeof *o); o->slots([&](auto*& q) { if (q) { typedef std::remove_reference_t<decltype(*q)> C; alignas(64) static unsigned char b[sizeof(C)]; q = (C*)b; p = get(p, q, sizeof(C)); } }); return o;
   }
@@ -439,6 +439,11 @@ std::vector<uint32_t>* Kept::named;
 // A persistent room we left. Nothing touches it until we come back, so all checkpoints made meanwhile share one packed copy
 struct Left { std::vector<Tile> tiles; std::map<int, bool> hidden; EngineVars vars; Kept inst; };
 struct Stash { std::shared_ptr<Left> left; }; static std::map<int, Stash> stash;
+// The room the pause menu was opened from: its objects stay as they are until we go back, instead of being packed and built again (a busy room took the pause step some 20 ms on the PSP). Only persistent objects stay live while the pause menu runs.
+struct Suspended { bool valid = false; int room = -1; EngineVars vars; std::vector<Tile> tiles; std::map<int, bool> hidden; std::vector<Instance*> inst; };
+static Suspended suspended;
+static std::vector<Instance*> old; // objects to free a few per step
+static void dropSuspended() { if (!suspended.valid) return; suspended.valid = false; old.insert(old.end(), suspended.inst.begin(), suspended.inst.end()); suspended.inst.clear(); suspended.tiles.clear(); suspended.hidden.clear(); suspended.room = -1; }
 struct Save { Kept inst; Globals g; EngineVars r; std::vector<Tile> tiles; std::map<int, bool> hidden; int room, next, song; std::map<int, std::shared_ptr<Left>> stash; std::vector<uint32_t> names; };      // names: the surfaces in g
 static std::vector<Save*> gone;                                      // replaced checkpoints, freed a few instances per step
 static bool freeSaves(int n) {
@@ -454,11 +459,17 @@ static void keepInstancePaths(const Instance& i, std::vector<uint8_t>& keep) {
   const_cast<Instance&>(i).slots([&](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; if constexpr (HasMyPath<C>::value) keepPathRef(keep, p->v_my_path); } });
 }
 static void keepKeptPaths(const Kept& k, std::vector<uint8_t>& keep) { for (int p : k.pathRefs) if (p > 0 && p < (int)keep.size()) keep[p] = 1; }
+static bool instanceUsesPath(const Instance& i, int id) {
+  if ((int)i.v_path == id || (int)i.path_index == id) return true;
+  bool hit = false; const_cast<Instance&>(i).slots([&](auto*& p) { if (p) { typedef std::remove_reference_t<decltype(*p)> C; if constexpr (HasMyPath<C>::value) hit = hit || (int)p->v_my_path == id; } });
+  return hit;
+}
 static void sweepPaths() {
   std::vector<uint8_t> keep(paths.size(), 0);
   for (size_t i = 1; i < paths.size(); i++) if (paths[i].pinned) keep[i] = 1;
   std::vector<int> ids;
   for (auto* i : rt_all()) { ids.push_back((int)i->id); keepInstancePaths(*i, keep); }
+  for (auto* i : suspended.inst) { ids.push_back((int)i->id); keepInstancePaths(*i, keep); }
   for (auto& k : stash) if (k.second.left) { const Kept& p = k.second.left->inst; ids.insert(ids.end(), p.ids.begin(), p.ids.end()); keepKeptPaths(p, keep); }
   for (auto& k : saves) if (Save* s = k.second) {
     ids.insert(ids.end(), s->inst.ids.begin(), s->inst.ids.end()); keepKeptPaths(s->inst, keep);
@@ -470,6 +481,7 @@ static void sweepPaths() {
 }
 static bool keptPath(int id) {
   auto has = [&](const Kept& k) { return std::find(k.pathRefs.begin(), k.pathRefs.end(), id) != k.pathRefs.end(); };
+  for (auto* i : suspended.inst) if (instanceUsesPath(*i, id)) return true;
   for (auto& k : stash) if (k.second.left && has(k.second.left->inst)) return true;
   for (auto& k : saves) if (Save* s = k.second) { if (has(s->inst)) return true; for (auto& q : s->stash) if (has(q.second->inst)) return true; }
   return false;
@@ -523,10 +535,20 @@ void eventAll(int type, int sub, bool visibleOnly) { all(type, sub, visibleOnly)
 static const CodeDef* codeFor(int room, int inst) { static std::map<std::pair<int, int>, const CodeDef*> m; if (m.empty()) for (const CodeDef* c = ROOMCODE; c->fn; c++) m[{c->room, c->inst}] = c; auto f = m.find({room, inst}); return f == m.end() ? nullptr : f->second; }
 static Instance* nobody() { static Instance* n = new Instance(); *n = Instance(); n->id = -4; return n; }
 static void enter(int r) {
+  const int PAUSE = pauseRoom();
   closeMasks();
   bool first = !started;
   if (started) all(7, 5);
-  if (started) {                                                   // leave: keep persistent instances, stash or drop the rest
+  const bool suspending = started && r == PAUSE && (int)R.room != PAUSE;
+  const bool resuming = started && suspended.valid && (int)R.room == PAUSE && r == suspended.room;
+  if (suspending) {
+    if (suspended.valid) dropSuspended();
+    suspended.valid = true; suspended.room = (int)R.room; suspended.vars = R; suspended.tiles = std::move(tiles); suspended.hidden = std::move(layerHidden); suspended.inst.clear();
+    std::vector<Instance*> keep; keep.reserve(rt_all().size());
+    for (auto* i : rt_all()) { if (i->dead) old.push_back(i); else if (T(i->persistent)) keep.push_back(i); else suspended.inst.push_back(i); }
+    rt_set_live(keep, 0);
+  } else if (started) {                                             // leave: keep persistent instances, stash or drop the rest
+    if (!resuming) dropSuspended();
     std::vector<Instance*> keep, rest; for (auto* i : rt_all()) (i->dead ? rest : T(i->persistent) ? keep : rest).push_back(i);
     if (T(R.room_persistent)) {
       auto& s = stash[(int)R.room]; s.left = std::make_shared<Left>(); s.left->tiles = std::move(tiles); s.left->hidden = std::move(layerHidden); s.left->vars = R;
@@ -544,7 +566,11 @@ static void enter(int r) {
     auto& b = here->bg[i]; R.background_visible[i] = b.visible; R.background_index[i] = b.idx; R.background_x[i] = b.x; R.background_y[i] = b.y; R.background_xscale[i] = R.background_yscale[i] = R.background_alpha[i] = 1; R.background_blend[i] = 0xffffff;
   }
   stillLayout(); gfxMouse(); auto f = stash.find(r);
-  if (f != stash.end()) {                                          // back in a persistent room: it carries on as it was
+  if (resuming) {                                                  // back from the pause menu: the room's own objects were kept as they were
+    auto l = rt_all(); l.insert(l.end(), suspended.inst.begin(), suspended.inst.end()); std::stable_sort(l.begin(), l.end(), [](Instance* a, Instance* b) { return a->id < b->id; }); rt_set_live(l, 0);
+    tilesVer++; tiles = std::move(suspended.tiles); layerHidden = std::move(suspended.hidden); memcpy(R.view_xview, suspended.vars.view_xview, sizeof(float) * 8 * 13);
+    suspended.valid = false; suspended.inst.clear(); suspended.tiles.clear(); suspended.hidden.clear(); suspended.room = -1;
+  } else if (f != stash.end()) {                                   // back in a persistent room: it carries on as it was
     auto l = rt_all(); const Kept& k = f->second.left->inst; for (size_t i = 0; i < k.size(); i++) l.push_back(new Instance(*k.look(i)));
     std::stable_sort(l.begin(), l.end(), [](Instance* a, Instance* b) { return a->id < b->id; }); rt_set_live(l, 0); tilesVer++;
     if (f->second.left.use_count() == 1) { tiles = std::move(f->second.left->tiles); layerHidden = std::move(f->second.left->hidden); } else { tiles = f->second.left->tiles; layerHidden = f->second.left->hidden; }
@@ -564,7 +590,7 @@ static void copyInst(const std::vector<Instance*>& from, Kept& to) { to.expect(f
 static std::string pendSave;
 // A restart used to copy some 500 instances and free as many in one step (30 to 48 ms on a PSP). A checkpoint never changes, so the copy for the next restart is made ahead, a few instances per step, and the old ones are freed the same way.
 static struct { const Save* of = nullptr; std::vector<std::pair<const Kept*, int>> from; std::vector<Instance*> inst; bool wait = false; } ready;      // from: the room's instances, then those of the stored rooms
- static std::vector<Instance*> old;
+
 static Instance* fresh_(size_t k) { return new Instance(*ready.from[k].first->look(ready.from[k].second)); }
 static void readyFor(const Save* s) { ready.of = s; ready.from.clear(); auto add = [](const Kept& k) { for (size_t i = 0; i < k.size(); i++) ready.from.push_back({&k, (int)i}); }; add(s->inst); ready.inst.reserve(ready.from.size()); ready.wait = smallMemory && rt_free && rt_free() < (int)(ready.from.size() * 1100) + (1 << 20); }      // wait: memory is too short for a spare copy, the restart will make it
 static void readyDrop() { old.insert(old.end(), ready.inst.begin(), ready.inst.end()); ready.inst.clear(); ready.of = nullptr; }
@@ -581,16 +607,17 @@ static void readyStep() {
 float game_save(const Str& n) {
   Save*& s = saves[key(n)]; if (ready.of) readyDrop(); if (s) { gone.push_back(s); if (smallMemory && rt_free && rt_free() < 2 << 20) freeSaves(1 << 30); } s = new Save; copyInst(rt_all(), s->inst); s->g = G; surfaceNames(&s->g, sizeof(Globals), s->names); s->r = R; s->tiles = tiles; s->hidden = layerHidden; s->room = (int)R.room; s->song = musSong; s->next = rt_next_id();
   for (auto& k : stash) s->stash[k.first] = k.second.left;
+  if (suspended.valid) { auto l = std::make_shared<Left>(); l->tiles = suspended.tiles; l->hidden = suspended.hidden; l->vars = suspended.vars; copyInst(suspended.inst, l->inst); s->stash[suspended.room] = l; }
   readyFor(s); files[key(n)] = "checkpoint"; sweepPaths(); sweepGrids(); return 0;
 }
 static void sweepSurfaces(bool loaded = false) {                                       // everything that can still name a surface: globals, live and stored instances, checkpoints
-  if (!surfaceCount()) return; std::vector<uint32_t> m; auto add = [&](const void* p, size_t n) { surfaceNames(p, n, m); }; auto known = [&](const std::vector<uint32_t>& v) { m.insert(m.end(), v.begin(), v.end()); };
-  if (!loaded) { add(&G, sizeof G); for (auto* i : rt_all()) i->blocks(add); for (auto& k : stash) if (k.second.left) known(k.second.left->inst.names); }      // just loaded: all of it is a copy of a checkpoint
-  for (auto& k : saves) if (Save* s = k.second) { known(s->names); known(s->inst.names); for (auto& q : s->stash) known(q.second->inst.names); } surfaceSweep(m);
+  if (!surfaceCount()) return; std::vector<uint32_t> m, active; auto add = [&](const void* p, size_t n) { surfaceNames(p, n, m); }; auto addActive = [&](const void* p, size_t n) { surfaceNames(p, n, m); surfaceNames(p, n, active); }; auto known = [&](const std::vector<uint32_t>& v) { m.insert(m.end(), v.begin(), v.end()); };
+  (void)loaded; addActive(&G, sizeof G); for (auto* i : rt_all()) i->blocks(addActive); for (auto& k : stash) if (k.second.left) known(k.second.left->inst.names);
+  for (auto& k : saves) if (Save* s = k.second) { known(s->names); known(s->inst.names); for (auto& q : s->stash) known(q.second->inst.names); } surfaceSweep(m, active);
 }
 float game_load(const Str& n) { if (saves.count(key(n))) { pend = LOAD; pendFile = key(n); } else rt_warn("game_load: no such save"); return 0; }
 static void load(const Save& s) {
-  if (ready.of != &s) readyDrop(); old.insert(old.end(), rt_all().begin(), rt_all().end()); stash.clear();
+  if (ready.of != &s) readyDrop(); dropSuspended(); old.insert(old.end(), rt_all().begin(), rt_all().end()); stash.clear();
   if (!ready.of) readyFor(&s); if (ready.wait) { for (auto* i : old) delete i; old.clear(); }      // memory is short: no second set of objects beside the old one
   std::vector<Instance*> all_; all_.swap(ready.inst); for (size_t k = all_.size(); k < ready.from.size(); k++) all_.push_back(fresh_(k)); ready.inst.reserve(ready.from.size());
   std::vector<Instance*> l(all_.begin(), all_.begin() + s.inst.size()); rt_set_live(l, s.next); float t = R.current_time; G = s.g; R = s.r; R.current_time = t; runsStale = true; if (!(tiles == s.tiles)) { tilesVer++; tiles = s.tiles; } layerHidden = s.hidden; here = &rooms[s.room]; stillLayout();
@@ -604,12 +631,12 @@ static void settlePending() {
     int p = pend; pend = NONE;
     auto note = [&](const char* w) { if (rt_log) { char b[80]; snprintf(b, sizeof b, "%s %s", w, NAMES_room[(int)R.room]); rt_log(b); } }; note("leaving");
     const int PAUSE = pauseRoom();
-    if (p == GOTO) { const bool quick = pendRoom == PAUSE || ((int)R.room == PAUSE && stash.count(pendRoom)); enter(pendRoom); if (!quick) sweepSurfaces(), rt_free && rt_free() < 4 << 20 && gfxGiveBack(); }      // into the pause menu and back without the search for unused surfaces: 5 ms, and it held up the menu. The next real change of rooms does it
+    if (p == GOTO) { const bool quick = pendRoom == PAUSE || ((int)R.room == PAUSE && (stash.count(pendRoom) || suspended.valid && pendRoom == suspended.room)); enter(pendRoom); if (!quick) sweepSurfaces(), rt_free && rt_free() < 4 << 20 && gfxGiveBack(); }      // into the pause menu and back without the search for unused surfaces: 5 ms, and it held up the menu. The next real change of rooms does it
     else if (p == LOAD) {
       load(*saves[pendFile]), sweepSurfaces(true); if (pendFile == key("restart.dat") && musSong != saves[pendFile]->song) { if (saves[pendFile]->song < 0) musStop(); else audio_play_sound(G.v_currentsong, 100, 1); }      // Restart from a home, a shop or a boss: its song went on in the chapter's first room
     }
     else { for (size_t k = 0; k < playing.size(); k++) if (playing[k].until == 0x7fffffff) { sndStop(playBase + (int)k); playing[k].until = 0; }      // the police siren went on in the menu
-      for (auto* i : rt_all()) delete i; stash.clear(); dropSaves(); rt_clear_lists(); G.v_listsready = G.v_bonuslist = G.v_roomlist = G.v_showlist = 0; rt_set_live({}, 0); surfaceSweep({}); started = false; enter(0); } note("now in");
+      for (auto* i : rt_all()) delete i; dropSuspended(); stash.clear(); dropSaves(); rt_clear_lists(); G.v_listsready = G.v_bonuslist = G.v_roomlist = G.v_showlist = 0; rt_set_live({}, 0); surfaceSweep({}, {}); started = false; enter(0); } note("now in");
   }
 }
 // ---- one step
@@ -673,6 +700,6 @@ uint32_t stateHash() {
 }
 // long session test: a new game in the same run, as if the title screen had been reached again. Checkpoints and all memory stay as they are
 void testReset() {
-  for (auto& p : playing) p.until = 0; for (auto* i : rt_all()) delete i; stash.clear(); dropSaves(); rt_clear_lists(); rt_set_live({}, 100001); started = false; pend = NONE; before = Input(); held = Input(); stamp = 0;
-  static std::map<std::string, std::string> f0; static bool got; if (!got) got = true, f0 = files; files = f0; G = fresh; R = EngineVars(); rs = 0x12345678; frameNo = 0; sweepPaths(); sweepGrids(); surfaceSweep({}); enter(0);
+  for (auto& p : playing) p.until = 0; for (auto* i : rt_all()) delete i; dropSuspended(); stash.clear(); dropSaves(); rt_clear_lists(); rt_set_live({}, 100001); started = false; pend = NONE; before = Input(); held = Input(); stamp = 0;
+  static std::map<std::string, std::string> f0; static bool got; if (!got) got = true, f0 = files; files = f0; G = fresh; R = EngineVars(); rs = 0x12345678; frameNo = 0; sweepPaths(); sweepGrids(); surfaceSweep({}, {}); enter(0);
 }

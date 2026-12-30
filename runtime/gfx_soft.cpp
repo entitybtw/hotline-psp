@@ -18,9 +18,10 @@ const uint32_t* canvas() { return screen.px.data(); }
 Target* beScreen() { return &screen; }
 Target* beCreate(int w, int h) { return new Soft(w, h); }
 void beFree(Target* t) { delete (Soft*)t; }
+void beForget(Target* t) { Soft* s = (Soft*)t; if (!s || s == &screen) return; std::fill(s->px.begin(), s->px.end(), s->clear); }
 int gfxGiveBack() { return 0; }
 void beAim(Target*) {}
-void beClear(Px c) { auto& p = ((Soft*)tgt)->px; std::fill(p.begin(), p.end(), c); }
+void beClear(Px c) { tgt->clear = c; auto& p = ((Soft*)tgt)->px; std::fill(p.begin(), p.end(), c); }
 Tex bePicture(int pix, int w, int h) { Tex t; t.w = w; t.h = h; t.p = pix < 0 ? made[-2 - pix]->data() : pixels + pix; return t; }
 Tex beSurface(Target* s) { Tex t; t.w = s->w; t.h = s->h; t.p = ((Soft*)s)->px.data(); return t; }
 int beGrab(Target* s, int x, int y, int w, int h) { auto* v = new std::vector<Px>; for (int j = 0; j < h; j++) { const Px* p = &((Soft*)s)->px[(y + j) * s->w + x]; v->insert(v->end(), p, p + w); } return keepMade(v); }

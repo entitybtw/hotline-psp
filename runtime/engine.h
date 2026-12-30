@@ -27,7 +27,7 @@ void gameStart(); extern uint32_t (*rt_clock)(); extern uint32_t tLogic, tDraw; 
 constexpr int SURF = 8000001; constexpr uint32_t SURF_BITS = 0x4a800000u | (SURF * 2 & 0x7fffff);      // the first surface number, and how it looks as a float in memory
 inline bool surfaceWord(uint32_t v) { v -= SURF_BITS; return v < 1u << 21 && !(v & 1); } inline uint32_t surfaceOf(uint32_t v) { return (v - SURF_BITS) / 2; }
 void surfaceNames(const void* p, size_t n, std::vector<uint32_t>& out);   // every number in this memory that could name a surface
-void surfaceSweep(const std::vector<uint32_t>& names); int surfaceCount(); int gfxGiveBack();       // free the surfaces not named
+void surfaceSweep(const std::vector<uint32_t>& names, const std::vector<uint32_t>& active); int surfaceCount(); int gfxGiveBack();       // free the surfaces not named
 void drawFrame(); const uint32_t* canvas(); void gfxMouse();
 int spriteFrames(float s); void soundTick();
 extern const Input* input; extern Input before;

@@ -169,9 +169,9 @@ float glow_start(float text) { glowRoom = R.room; beGlowStart(surface(text)); re
 float glow_step() { beGlowStep(); return 0; }
 float glow_spot(Instance* self, Instance*, float col) { Sprite* p = spr(self->sprite_index); if (!p) return 0; const Frame* f = frame(p, self->image_index, self); if (f->w) beGlowSpot({f->pix, f->w, f->h, (float)(p->ox - f->x), (float)(p->oy - f->y), self->x, self->y, self->image_xscale, self->image_angle, (Px)(int)col}); return 0; }
 float glow_draw(float col, float al) { const float m[6] = {M.a, M.b, M.x, M.c, M.d, M.y}; beGlowDraw(m, (Px)(int)col, al); return 0; }
-void surfaceSweep(const std::vector<uint32_t>& names) { if (glowRoom >= 0 && glowRoom != R.room) glowRoom = -1, beGlowStop();                             // the game often makes a new surface without freeing the old one
-  std::vector<bool> held(surf.size()); for (uint32_t k : names) if (k < held.size()) held[k] = true;
-  for (size_t i = 0; i < surf.size(); i++) if (surf[i] && !held[i]) surface_free((float)(SURF + (int)i));
+void surfaceSweep(const std::vector<uint32_t>& names, const std::vector<uint32_t>& active) { if (glowRoom >= 0 && glowRoom != R.room) glowRoom = -1, beGlowStop();                             // the game often makes a new surface without freeing the old one
+  std::vector<bool> held(surf.size()), keep(surf.size()); for (uint32_t k : names) if (k < held.size()) held[k] = true; for (uint32_t k : active) if (k < keep.size()) keep[k] = true;
+  for (size_t i = 0; i < surf.size(); i++) if (surf[i] && !held[i]) surface_free((float)(SURF + (int)i)); else if (surf[i] && !keep[i]) { if (tgt == surf[i]) aim(screen); beForget(surf[i]); }
 }
 float surface_get_width(float s) { Target* t = surface(s); return t ? t->w : 0; }
 float surface_get_height(float s) { Target* t = surface(s); return t ? t->h : 0; }

@@ -3,13 +3,13 @@
 #include "engine.h"
 typedef uint32_t Px;                                               // R lowest, A highest
 struct V { float x, y, u, v; float r, g, b, a; };                   // target pixels, texture pixels, colours 0..255, alpha 0..1
-struct Target { int w, h; };
+struct Target { int w, h; Px clear = 0; };
 struct Tex { int w = 0, h = 0; const void* p = nullptr; int kind = 0; };   // p and kind belong to the backend; p null means no picture
 extern Target* tgt; extern int cx0, cy0, cx1, cy1;                  // where we draw, and the clip rectangle
 extern int blend; extern bool fog; extern Px fogC; extern bool paintScreen;   // fog: keep the shape, replace the colour
 void beTri(const V&, const V&, const V&, const Tex&); void beQuad(const V&, const V&, const V&, const V&, const Tex&);
 Tex bePicture(int pix, int w, int h); Tex beSurface(Target*);
-Target* beScreen(); Target* beCreate(int w, int h); void beFree(Target*); void beAim(Target*); void beClear(Px);
+Target* beScreen(); Target* beCreate(int w, int h); void beFree(Target*); void beForget(Target*); void beAim(Target*); void beClear(Px);
 int beGrab(Target*, int x, int y, int w, int h); void beDrop(int pix);   // copy part of a target into a new picture
 void beBegin(); void beEnd();
 // The credits' light. The game keeps two layers, three times the room's size, and every step lays them over each other, a little larger; only every ninth point is ever seen. The Mac does exactly that, smooth scaling included.

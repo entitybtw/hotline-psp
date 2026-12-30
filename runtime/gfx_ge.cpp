@@ -39,7 +39,7 @@ static const std::vector<uint32_t>& rectsOf(TileMem& m) {
   return m.rects;
 }
 static void useAll(TileMem& m, bool all) { memset(m.used, all ? 255 : 0, sizeof m.used); m.fresh = false; }
-struct Surf : Target { int tw, th; bool full; std::vector<TileMem> t; Px clear = 0; std::vector<Stamp> stamps; bool now = false, exact = false, ready = false; int shape = -1; std::vector<std::pair<TileMem*, std::pair<void*, int>>> runs; };   // stamps: drawn on it, but not done yet: waits until someone looks at the surface, and a clear throws it away. now: it used another surface, so do not wait
+struct Surf : Target { int tw, th; bool full; std::vector<TileMem> t; std::vector<Stamp> stamps; bool now = false, exact = false, ready = false; int shape = -1; std::vector<std::pair<TileMem*, std::pair<void*, int>>> runs; };   // stamps: drawn on it, but not done yet: waits until someone looks at the surface, and a clear throws it away. now: it used another surface, so do not wait
 static std::vector<Surf*> waiting, every;
 static Target screen{CANVAS_W, CANVAS_H};
 static Vert* vbuf[2]; static uint32_t* list[2]; static uint16_t ib[IBQ * 6] __attribute__((aligned(64))); static int buf, nq; static uint32_t drawOfs; static bool open_;
@@ -48,13 +48,13 @@ static uint32_t now() { return sceKernelGetSystemTimeLow(); }
 // memory the GE may still be reading is handed back two frames later
 struct Late { void* p; int frame, mem; }; static std::vector<Late> late; static std::vector<uint16_t*> freeTiles[3];      // mem -1: ordinary memory
 static void later(void* p, int mem) { if (p) late.push_back({p, frames, mem}); }
-static void reap(bool all) { size_t k = 0; for (auto& l : late) if (all || frames - l.frame >= 3) { if (l.mem >= 0) freeTiles[l.mem].push_back((uint16_t*)l.p); else free(l.p); } else late[k++] = l; late.resize(k); }
+static void reap(bool all) { size_t k = 0; for (auto& l : late) if (all || frames - l.frame >= 3) { if (l.mem == VID) freeTiles[VID].push_back((uint16_t*)l.p); else if (l.mem >= 0 && (int)freeTiles[l.mem].size() < (l.mem == FULL ? 4 : 8)) freeTiles[l.mem].push_back((uint16_t*)l.p); else free(l.p), gs.tileMem -= l.mem >= 0; } else late[k++] = l; late.resize(k); }
 // ---- art: unpacked sheets. On most PSPs there is room for all (22 MB): what is drawn is unpacked at once if it has to be, the rest little by little while the game waits for the screen.
 // A PSP-1000 has only the 4 MB of "volatile" memory for them, which the system lends while the PSP is awake: there the sheet unused for longest gives way. A floor draws less than 2 MB
 struct Block { int at, size, sheet; }; static std::vector<Block> blocks;      // the arena from start to end; sheet -1: free
 static int MAXQ = 7000;                                              // quads in a picture and the floor work before it. The most seen in 41 recordings: 1,400; a PSP-1000 has room for 4,000
 static int LISTW = 40 * 1024;      // words in a drawing list. The credits need 137 KB; with memory to spare the list is bigger
-static uint8_t* arena; static int arenaSize, nSheets, nHint; static const uint16_t* hints; struct Art { uint8_t* px; int last; }; static Art* art; bool artBorrowed, artInList;      // artInList: commands not yet handed to the chip name an unpacked sheet
+static uint8_t* arena; static int arenaSize, nSheets, nHint; static bool artAll; static const uint16_t* hints; struct Art { uint8_t* px; int last; }; static Art* art; bool artBorrowed, artInList;      // artInList: commands not yet handed to the chip name an unpacked sheet
 static struct { int sheet = -1; uint8_t* px; z_stream z; bool made = false; } job;      // the sheet being unpacked in spare time
 static int sizeOf(const Sheet& h) { return ((h.w * h.h >> (h.fmt ? 0 : 1)) + 63) & ~63; }
 static void wait(); static bool artTake(bool first = false) { void* p = nullptr; int n = 0, e = first ? sceKernelVolatileMemTryLock(0, &p, &n) : sceKernelVolatileMemLock(0, &p, &n);      // at the start a plugin may hold it for good: do without instead of waiting for ever
@@ -62,8 +62,9 @@ static void wait(); static bool artTake(bool first = false) { void* p = nullptr;
 static int nParts;
 static bool artMake() {
   int all = 0; for (int i = 0; i < nSheets; i++) all += sizeOf(sheets[i]); if (!(art = (Art*)calloc(nSheets + 1, sizeof(Art)))) return false;
-  if (!smallMemory || !artTake(true)) for (arenaSize = smallMemory ? 3 << 20 : all; !(arena = (uint8_t*)memalign(64, arenaSize)); arenaSize = arenaSize / 2 & ~63) if (arenaSize < 2 << 20) return false;
-  blocks.assign(1, {0, arenaSize, -1}); pspLog("pictures: %d KB in %d sheets, room for %d KB unpacked%s\n", all >> 10, nSheets, arenaSize >> 10, artBorrowed ? " (borrowed)" : ""); return true;
+  const int want = smallMemory ? 3 << 20 : std::min(all, 12 << 20);
+  if (!smallMemory || !artTake(true)) for (arenaSize = want; !(arena = (uint8_t*)memalign(64, arenaSize)); arenaSize = arenaSize / 2 & ~63) if (arenaSize < 2 << 20) return false;
+  blocks.assign(1, {0, arenaSize, -1}); artAll = arenaSize >= all; pspLog("pictures: %d KB in %d sheets, room for %d KB unpacked%s\n", all >> 10, nSheets, arenaSize >> 10, artBorrowed ? " (borrowed)" : ""); return true;
 }
 static uint8_t* artRoom(int k, int need, int age) {                 // a place for sheet k; sheets unused for more than `age` pictures may go
   for (;;) {
@@ -88,7 +89,7 @@ void artIdle(uint32_t us, int room) {                                // up to ab
   static int was = -1, at = 0, end = 0, rest = 0; if (room != was) { was = room; at = end = 0; for (int i = 0; i + 1 < nHint && hints[i + 1]; i += 2 + hints[i + 1]) if (hints[i] == room) at = i + 2, end = at + hints[i + 1]; }
   for (uint32_t t = now(); now() - t < us;) {
     if (job.sheet < 0) {
-      int k = -1; while (at < end && k < 0) { k = hints[at++]; if (k >= nSheets || art[k].px) { if (k < nSheets) art[k].last = frames; k = -1; } } if (k < 0 && !smallMemory) while (rest < nSheets && k < 0) { k = rest++; if (art[k].px) k = -1; } if (k < 0) return;
+      int k = -1; while (at < end && k < 0) { k = hints[at++]; if (k >= nSheets || art[k].px) { if (k < nSheets) art[k].last = frames; k = -1; } } if (k < 0 && !smallMemory && artAll) while (rest < nSheets && k < 0) { k = rest++; if (art[k].px) k = -1; } if (k < 0) return;
       uint8_t* p = artRoom(k, sizeOf(sheets[k]), 600); if (!p) return; if (!job.made) { if (inflateInit2(&job.z, -15) != Z_OK) return; job.made = true; } else inflateReset(&job.z);
       job.sheet = k; job.px = p; art[k].last = frames; job.z.next_in = tex + sheets[k].at; job.z.avail_in = sheets[k].packed; job.z.next_out = p; gs.artAhead++;
     } jobStep(8192);
@@ -364,6 +365,7 @@ Target* beScreen() { return &screen; }
 Target* beCreate(int w, int h) { Surf* s = new Surf; s->w = w; s->h = h; s->full = w <= 640 && h <= 400; s->tw = (w + TS - 1) / TS; s->th = (h + TS - 1) / TS; s->t.resize(s->tw * s->th); every.push_back(s); return s; }
 static void forget(Surf* s) { if (!s->stamps.empty()) { s->stamps.clear(); if (!s->exact) waiting.erase(std::find(waiting.begin(), waiting.end(), s)); } s->now = s->ready = false; }
 int gfxGiveBack(); void beFree(Target* t) { Surf* s = (Surf*)t; forget(s); every.erase(std::find(every.begin(), every.end(), s)); for (auto& m : s->t) later(m.px, m.mem); delete s; }
+void beForget(Target* t) { Surf* s = (Surf*)t; if (!s || s == &screen) return; forget(s); for (auto& m : s->t) { later(m.px, m.mem); m.px = nullptr; m.mem = SMALL; m.live = false; m.least = m.most = 0; m.fresh = false; memset(m.used, 0, sizeof m.used); m.rects.clear(); } s->shape = -1; s->runs.clear(); s->ready = false; s->now = false; }
 int gfxGiveBack() { int n = 0; for (int k : {0, 1}) { for (auto* p : freeTiles[k]) free(p), n++; freeTiles[k].clear(); } gs.tileMem -= n; return n; }      // tiles nobody uses
 static void keepOwn() { if (inArena) { int n = (inArena->bw * inArena->h * 4 + 63) & ~63; Px* p = (Px*)memalign(64, n); if (p) memcpy(p, inArena->px, n), sceKernelDcacheWritebackRange(p, n); inArena->px = p; inArena = nullptr; } }      // sleep: to ordinary memory, or lost
 static bool newTile(TileMem& m, bool full) {
@@ -462,6 +464,7 @@ void beClear(Px c) {
 // The chip cannot blend alpha, only colours. So red = red and green (the spots are white to yellow), green = blue, blue = alpha; "times alpha" is a pass that multiplies by a grey looked up from the blue byte.
 // Video memory: names (also the scratch tile), then the two layers. Only the rows that can be seen (60..209, and 9 more for the tilt). While this is on, no surface has tiles in video memory
 enum { GTOP = 51, GROWS = 168, NROWS = 144, GCX = 200, GCY = 128, EVERY = 4, LAYER0 = SCRATCH + NROWS * 2048, LAYER1 = LAYER0 + GROWS * 2048 }; static_assert(LAYER1 + GROWS * 2048 <= 2 << 20, "video memory");
+struct Hull { int n = 0; float u[24], v[24]; }; static std::unordered_map<int, Hull> gHull;      // a line round all that a spot's picture shows, one point wider for the smoothing: most of the square is empty
 static bool glowOn; static int gCur, gPhase, gGrown; static float gZoom; static std::vector<std::vector<Spot>> gSteps; static std::vector<uint16_t*> gTiles; static std::unordered_map<int, uint8_t*> gArt;      // gTiles: the video memory tiles put away. gArt: the spots' pictures as 4 bit alpha
 static uint32_t gGrey[2][256] __attribute__((aligned(64))), gTint[2][2][256] __attribute__((aligned(64))), gSpotPal[16] __attribute__((aligned(64)));
 static Surf* gText;
@@ -473,9 +476,8 @@ void beGlowStart(Target* text) {
     freeTiles[VID].push_back(m.px); m.px = q; m.mem = FULL; m.live = m.live && q;
   } start(); } gTiles = std::move(freeTiles[VID]); freeTiles[VID].clear();
 }
-void beGlowStop() { if (!glowOn) return; glowOn = false; gText = nullptr; for (auto* s : every) if (s->exact) forget(s), s->exact = false; for (auto* p : gTiles) freeTiles[VID].push_back(p); gTiles.clear(); gSteps.clear(); for (auto& k : gArt) later(k.second, -1); gArt.clear(); }
+void beGlowStop() { if (!glowOn) return; glowOn = false; gText = nullptr; for (auto* s : every) if (s->exact) forget(s), s->exact = false; for (auto* p : gTiles) freeTiles[VID].push_back(p); gTiles.clear(); gSteps.clear(); for (auto& k : gArt) later(k.second, -1); gArt.clear(); gHull.clear(); }
 void beGlowStep() { if (!glowOn) return; if (gSteps.size() >= 8) gSteps.erase(gSteps.begin()); gSteps.emplace_back(); } void beGlowSpot(const Spot& s) { if (!gSteps.empty()) gSteps.back().push_back(s); }
-struct Hull { int n = 0; float u[24], v[24]; }; static std::unordered_map<int, Hull> gHull;      // a line round all that a spot's picture shows, one point wider for the smoothing: most of the square is empty
 static void hullOf(Hull& h, const uint8_t* o, int w, int hgt) {
   struct P { int x, y; }; std::vector<P> p, q; for (int y = 0; y < 96; y++) { int l = 96, r = -1; for (int x = 0; x < 96; x++) if (o[(y / 8 * 3 + x / 32) * 128 + y % 8 * 16 + x / 2 % 16] >> (x & 1) * 4 & 15) l = std::min(l, x), r = x; if (r >= 0) for (int k : {y - 1, y + 2}) p.push_back({std::max(l - 1, 0), std::clamp(k, 0, hgt)}), p.push_back({std::min(r + 2, w), std::clamp(k, 0, hgt)}); }
   h.n = 0; if (p.empty()) return; std::sort(p.begin(), p.end(), [](const P& a, const P& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; }); auto turn = [](const P& a, const P& b, const P& c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); };
