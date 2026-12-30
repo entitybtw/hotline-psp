@@ -665,7 +665,7 @@ bool gameStep(const Input& in) {
   snap = rt_all(); for (auto* i : snap) if ((i->runs || i->path_index >= 0) && usable(i) && !pend) advance(i);
   { auto f = objsWith.find(7 << 16); if (f != objsWith.end()) for (int o : f->second) each(o, [&](Instance* i) { boxOf(i); auto& b = i->box; if (b.r < 0 || b.b < 0 || b.l > here->w || b.t > here->h) rt_event(i, i, 7, 0); }); }
   collisions(); all(3, 2); rt_sweep();
-  uint32_t t1 = rt_clock ? rt_clock() : 0; if (!pend) drawFrame(); if (rt_clock) { uint32_t t2 = rt_clock(); tLogic = t1 - t0; tDraw = t2 - t1; } rt_sweep(); before = in; if (!pend) readyStep(); settlePending(); return pend != END;
+  uint32_t t1 = rt_clock ? rt_clock() : 0; if (!pend) drawFrame(); if (rt_clock) { uint32_t t2 = rt_clock(); tLogic = t1 - t0; tDraw = t2 - t1; } rt_sweep(); before = in; if (!pend && (int)R.room != pauseRoom()) readyStep(); settlePending(); return pend != END;      // no checkpoint copies or frees while the pause menu is open: they belong to gameplay time
 }
 uint32_t stateHash() {
   uint32_t h = 2166136261u; auto add = [&](const void* p, size_t n) { for (size_t k = 0; k < n; k++) h = (h ^ ((const uint8_t*)p)[k]) * 16777619u; };

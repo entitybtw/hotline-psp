@@ -387,6 +387,13 @@ CHANGES[('script','sxeasy_setVolume')]=once('audio_sound_gain(global.currentsong
 # with fades that work, a Restart from the pause menu kept the pause's half volume for the whole floor: the menu goes in the middle of a step, before it could turn the music up again
 # the menu is there at once instead of sliding in for a third of a second (the user's wish, 2026-12-22)
 CHANGES[('objPauseUpdated',(0,'0'))]=lambda t:once('blacky=0','blacky=1')(once('textdir2=0','textdir2=180')(once('blur=0','blur=1')(t)))
+# Two full-screen copies of the pause snapshot sit a fraction of a pixel apart with the same tint. Two normal alpha layers with alpha a1 and a2 give exactly one layer with alpha 1 - (1-a1)(1-a2) = 0.96 + d*d: one full-screen draw instead of two keeps the pause menu's chip time low while preserving the picture
+def _pause_blend(t):
+    t = once("    myx=lengthdir_x(0.5*blur,dir*1.35)\n    myy=lengthdir_y(0.5*blur,dir*1.35)", "    myx=0\n    myy=lengthdir_x(0.2,dir+2)")(t)
+    t = once("        draw_sprite_ext(global.sprite,0,myx,myy,lowres,lowres,0,merge_color(c_white,color1,blur*0.5),0.8+lengthdir_x(0.2,dir))\n        draw_sprite_ext(global.sprite,0,-myx,-myy,lowres,lowres,0,merge_color(c_white,color1,blur*0.5),0.8-lengthdir_x(0.2,dir))", "        draw_sprite_ext(global.sprite,0,0,0,lowres,lowres,0,merge_color(c_white,color1,blur*0.5),0.96+myy*myy)")(t)
+    t = once("        draw_sprite_ext(global.sprite,0,myx,myy,sprx,spry,0,merge_color(c_white,color1,blur*0.5),0.8+lengthdir_x(0.2,dir))\n        draw_sprite_ext(global.sprite,0,-myx,-myy,sprx,spry,0,merge_color(c_white,color1,blur*0.5),0.8-lengthdir_x(0.2,dir))", "        draw_sprite_ext(global.sprite,0,0,0,sprx,spry,0,merge_color(c_white,color1,blur*0.5),0.96+myy*myy)")(t)
+    return t
+CHANGES[('objPauseUpdated',(8,'0'))]=_pause_blend
 CHANGES[('objPauseUpdated',(6,'53'))]=once('if select=2 {game_load(','if select=2 {if file_exists("newer") file_text_close(file_text_open_write("again")) sxeasy_setVolume(1) audio_stop_sound(sndPolice) audio_stop_sound(sndPhoneCall) game_load(')      # the siren and the ringing phone, the two looping effects, went on in the restarted chapter
 # the same after the bomb: R turns the music up again, but the slow return went on until the restart and left it where it was
 CHANGES[('objExplosion',(9,'82'))]=once('sxeasy_setVolume(1)','{vol=1 sxeasy_setVolume(1)}')
